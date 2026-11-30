@@ -5,17 +5,22 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import net from 'node:net'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import {
   createDisposableRun,
   digest,
+  dismissOnboarding,
+  domClick,
+  freePort,
   initializeProfile,
   installBundle,
+  profileManifest,
+  profilePatch,
   startWeb,
   stopProcess,
+  waitForText,
   writeEvidence,
 } from '../helpers/e2e.js'
 
@@ -23,35 +28,6 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
 const providerBundle = resolve(repoRoot, 'test/e2e/fixtures/provider-bundle')
 const seederBundle = resolve(repoRoot, 'test/e2e/fixtures/session-seeder')
 const enabled = process.env.DSH_E2E === '1'
-
-/** Allocate one free loopback port. */
-async function freePort() {
-  const server = net.createServer()
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const { port } = server.address()
-  await new Promise((resolve) => server.close(resolve))
-  return port
-}
-
-/** Click through the DOM even when font-less headless layout gives zero size. */
-async function domClick(locator) {
-  await locator.waitFor({ state: 'attached', timeout: 20_000 })
-  await locator.evaluate((element) => element.click())
-}
-
-/** Wait for body text to contain one literal substring. */
-async function waitForText(page, text, timeout = 20_000) {
-  await page.waitForFunction((needle) => document.body.textContent.includes(needle), text, { timeout })
-}
-
-/** Dismiss the first-run workspace onboarding if it is present. */
-async function dismissOnboarding(page) {
-  const cont = page.getByRole('button', { name: 'Continue' })
-  if ((await cont.count()) > 0) {
-    await domClick(cont.first())
-    await page.waitForTimeout(1500)
-  }
-}
 
 /** Poll the seeder artifact until it exists or the deadline passes. */
 async function waitForArtifact(path, timeout = 120_000) {
@@ -71,16 +47,6 @@ async function waitForArtifact(path, timeout = 120_000) {
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
   throw new Error(`the seeder artifact ${path} did not appear before the deadline: ${String(lastError ?? '')}`)
-}
-
-/** Read the profile manifest or patch layer. */
-function profileManifest(run) {
-  return JSON.parse(readFileSync(resolve(run.profileDir, 'package.json'), 'utf8'))
-}
-
-/** Read the profile's user patch layer. */
-function profilePatch(run) {
-  return readFileSync(resolve(run.profileDir, 'cordis.patch.yml'), 'utf8')
 }
 
 /** Configure both tiers through the real Configure page and save them. */

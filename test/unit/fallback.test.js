@@ -8,7 +8,7 @@ import {
   allowlistMessage,
   classifySelectedFailure,
   parentFallbackWarning,
-  tierSuffix,
+  effortSuffix,
 } from '../../lib/fallback.js'
 import { KNOWN_ALLOWLIST_SUFFIXES } from '../helpers/contract.js'
 
@@ -58,11 +58,11 @@ test('does not duck-type an arbitrary error code', () => {
 })
 
 test('renders the tier suffix and a named fallback warning', () => {
-  assert.equal(tierSuffix('normal'), ' (effort: normal)')
+  assert.equal(effortSuffix('normal'), ' (effort: normal)')
   const warning = parentFallbackWarning('high', REASON_NOT_AUTHORIZED, 'reviewer')
   assert.equal(
     warning,
-    'Warning: effort tier "high" could not be used because its route is not authorized for this Session; subagent reviewer started with parent inheritance instead.',
+    'Warning: effort tier "high" could not be used because its route is not authorized for this Session; subagent reviewer started on the parent route instead.',
   )
 })
 
@@ -71,7 +71,7 @@ test('renders generic fallback wording when the child identity is unknown', () =
     const warning = parentFallbackWarning('normal', REASON_ROUTE_UNAVAILABLE, identity)
     assert.equal(
       warning,
-      'Warning: effort tier "normal" could not be used because its provider or model is not currently available; the subagent started with parent inheritance instead.',
+      'Warning: effort tier "normal" could not be used because its provider or model is not currently available; the subagent started on the parent route instead.',
     )
   }
 })

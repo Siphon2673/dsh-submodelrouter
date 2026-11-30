@@ -1,7 +1,8 @@
 # dsh-submodelrouter
 
-为 DSH 子代理委派提供两档 effort。主 agent 只需选择 `effort: normal | high`，
-不必再填写裸 provider、model 和 reasoning effort；由你配置每一档使用哪条路由。
+为 DSH 子代理委派提供两档 effort。主 agent 必须选择 `effort: normal | high`
+（允许继承时还可显式选择 `inherit`），不必再填写裸 provider、model 和
+reasoning effort；由你配置每一档使用哪条路由。
 
 这是一个标准双端 DSH bundle：Host 适配器为原生 `subagent` 工具加遮罩，Web 端提供
 自己的 Configure 页面。它不修改原生 DSH 包、原生 Subagent 设置页、preset 或主输入框
@@ -12,14 +13,21 @@
 - `subagent` 保留原生委派参数（`cwd`、`description`、原生存在时的 `name`、
   `prompt`，以及原生存在时的 `agent_preset`），移除 `provider`、`model`、
   `reasoning_effort`。
-- 新增可选 `effort`，只接受 `normal` 或 `high`；其他值在原生执行前被参数校验拒绝。
+- `effort` 是必填参数；缺少它的调用会在原生执行前被参数校验拒绝。继承开关打开时
+  接受 `normal`、`high`、`inherit`；关闭时只接受 `normal` 和 `high`，schema 与
+  描述中都不出现 `inherit`。
 - `normal` 用于常规、可检查或容易重做的工作；`high` 用于结果会被直接信任或错误代价
   高昂的工作。它表达“花多少能力”，不是任务类型或难度分数。
-- 省略 `effort` 时以不含路由字段的方式调用原生委派，完全继承父路由。
+- `inherit` 是显式选择，不是第三个档位。它让子代理使用父路由，不产生警告，不检查
+  Native allowlist，且仅在允许父路由继承时可用；只有子代理必须与主 agent 同能力时
+  才应选择它。
+- 遮罩后的描述保留原生委派前言中不涉及被移除路由字段的句子，再追加当前模式对应的
+  必填 effort 说明；描述不解释 Parent fallback。
 - `list_subagent_models` 被替换为只含档位信息的发现工具：档位含义、是否已配置、
-  省略语义和修复指引；不返回裸路由，也不保证旧 Session 已授权某条路由。
-- 遮罩生效期间恢复原生通用委派/深度提示；不增加额外的选档提醒；`subagent_fork`、
-  workflow 子代理和外部子代理提供方不受影响。
+  必选规则和修复指引。它跟随当前模式，不返回裸路由，也不保证旧 Session 已授权某条
+  路由。
+- 遮罩生效期间恢复原生通用委派/深度提示；不增加额外的选档提醒；`subagent_fork` 和
+  workflow 子代理保持原生行为。
 
 ## Parent fallback
 
@@ -31,10 +39,13 @@
 - 评审过的 adapter 返回不支持 reasoning effort、未注册 provider 或未知模型
   （包括 typed `NO_ADAPTER`）。
 
+Parent fallback 在两种模式下都会发生。关闭继承只是移除 `inherit` 选择，不会把未配置
+或未授权的档位变成硬失败。
+
 父路由调用只执行一次，且位于所选调用的 catch/重试路径之外。取消、深度/容量限制、
 provider generation 变化、启动/admission/catalog 失败、输出失败、参数错误和未知错误
 都会原样抛出，不触发回退。回退自身失败会原样传播，插件不会创建第二个子代理。显式
-档位结果包含 `(effort: normal|high)`；回退结果包含警告和父继承说明。规范结果值是
+结果包含 `(effort: normal|high|inherit)`；回退结果包含警告和父路由说明。规范结果值是
 原生 `{ kind: 'activation', name }`。身份字段可识别时警告使用原生名字，不可识别时写作
 `the subagent`；原生 `started subagent <name>` 行始终标明是哪个子代理。
 
@@ -55,17 +66,29 @@ dsh plugin --profile web add /absolute/path/to/dsh-submodelrouter
 需要配置两个页面：
 
 1. **Plugins → Subagent → Model selection**：启用原生授权并加入允许的路由。
-2. **Plugins → Submodel router → Configure**：为 Normal 和 High 选择 provider、
-   model 和可选 reasoning effort。页面只提供当前已授权的路由。
+2. **Plugins → Submodel router → Configure**：先用“允许继承父路由”开关选择策略，
+   再为 Normal 和 High 选择 provider、model 和可选 reasoning effort。页面只提供当前
+   已授权的路由。
 
-原生 Subagent 授权在 Session 启动时采样；修改后请启动新 Session。档位映射修改对下一次
-委派生效（包括已存在的 Session）；旧 Session 未授权的路由会走 Parent fallback。已经
-创建的子代理保持启动时的路由。
-
-两档共用插件自己的一个 Save。某一档只填了路由的一半时会阻止 Save，直到补全或清空。
-离开页面会丢弃未保存草稿；revision 过期会报告冲突而不是覆盖较新的值；插件从不写入原生
-授权命名空间。已保存但后来未授权、不可用或 effort 不再
+开关默认打开；profile 中没有 `allowInheritance` 键时也按打开处理。两档和开关共用
+插件自己的一个 Save。某一档只填了路由的一半时会阻止 Save，直到补全或清空。切换
+model 会把 effort 重置为“模型默认”，该选项不存储 effort 字段；模型没有声明 effort
+时不显示 effort 菜单。离开页面会丢弃未保存草稿；revision 过期会报告冲突而不是覆盖
+较新的值；插件从不写入原生授权命名空间。已保存但后来未授权、不可用或 effort 不再
 受支持的值仍会显示并标记，可继续修复。
+
+原生 Subagent 授权在 Session 启动时采样；修改后请启动新 Session。档位映射修改对
+下一次委派生效（包括已存在的 Session）；旧 Session 未授权的路由会走 Parent fallback。
+开关修改会从下一步起重建每个 live Agent 的模型可见 schema 与 discovery，无需重启，
+也不会重复注册；当前 step 中已发出但未开始的调用可能收到运行时的 unknown-tool 错误，
+并在下一步恢复。已经创建的子代理保持启动时的路由。
+
+## 从 0.1.x 升级
+
+旧版本允许调用时省略 `effort` 并隐式继承父路由。该形状现在是参数错误，这是有意的：
+每次委派都必须说明意图。请把这类调用改写成显式 `inherit`（继承开关打开时），或选择
+`normal` / `high`。已保存的档位映射会保留；没有新开关键的 profile 按允许继承解析。
+依赖旧省略形状的旧提示词和重放 Session 调用也需要同样迁移。
 
 ## 停用与卸载
 
@@ -79,22 +102,25 @@ profile 中，重装同一 row id 可恢复；插件不会删除配置或 Sessio
 ## 范围与支持边界
 
 - v1 只支持 shipped standard Web preset 中启用原生 model selection 的本地
-  in-process `spawn` `subagent` 行；外部 provider 行不在范围内。识别基于结构：
-  只有捕获到的定义名为 `subagent`、description 非空、包含
-  `description`/`prompt`/`provider`/`model`/`reasoning_effort`、`output.render`
-  是函数且声明 `kind: 'activation'` 时才接管。缺少 model selection 字段的行不会被
+  in-process `spawn` `subagent` 行。该 standard preset 的 `subagent` 表面是插件有意
+  遮罩并路由的作用面，其模型可见 schema 按上文发生变化；`subagent_fork`、workflow
+  子代理及其模型选择行为不受影响。
+- 外部 provider 的 `subagent` 行不在 v1 支持范围内。识别基于结构：只有捕获到的
+  定义名为 `subagent`、description 非空、包含 `description`/`prompt`/`provider`/
+  `model`/`reasoning_effort`、`output.render` 是函数且声明 `kind: 'activation'`
+  时才接管。插件无法证明 row provenance，因此暴露相同结构的外部 provider 行可能被
+  适配；这不在 v1 保证内，并由一个 test-only fixture 记录限制。结构不同的行不会被
   修改：若激活期已可见，激活失败、Plugins 行显示未运行；否则 Host 按检测到的形状各记
   一次 `error`，保持原生委派不变。激活被拒绝后不会在后台自动重试：修好原生表面后需
   重新启用该插件行或重启 profile 才会再次尝试激活。成功激活之后才检测到的结构不匹配会
   在 `tools/change` 和新 Agent 上重试，原生表面恢复后自动自愈，无需重启。原生描述无法
   安全改写时，插件会使用自有描述并按检测到的形状各记一次 `error`。文案从不是识别门槛；
-  身份字段未知时仍会路由，只降级回退措辞。插件无法证明 row identity，因此暴露相同结构
-  的外部 provider 行不在 v1 保证内。
-- 若依赖“省略 `effort` = 父路由”的保证，`subagent` 行不能配置固定 child
-  `agentOptions` 或 provider 路由默认值。标准 preset 没有这些默认值；自定义 profile
-  覆盖不在 v1 保证内，回退文案只描述标准 preset。
+  身份字段未知时仍会路由，只降级回退措辞。
+- 若依赖显式 `inherit` 或 Parent fallback 的父路由保证，`subagent` 行不能配置固定
+  child `agentOptions` 或 provider 路由默认值。标准 preset 没有这些默认值；自定义
+  profile 覆盖不在 v1 保证内，回退文案只描述标准 preset。
 - reasoning effort 是原生模型能力，不是档位。编辑器只列出所选模型声明的 efforts，
-  “Default / native inheritance”对应不存储该字段；切换路由会重置 effort。
+  “模型默认”对应不存储该字段；切换路由会重置 effort。
 
 ## DSH 兼容性
 
@@ -128,7 +154,9 @@ DSH_E2E=1 npm run test:e2e
 ```
 
 它会在 `.scratch/e2e-runs` 下创建一次性 `DSH_HOME` 和 Web profile，只把脱敏证据
-留在 `.scratch/submodelrouter/e2e-evidence`，并在成功或失败后删除临时根目录。
+留在 `.scratch/submodelrouter/e2e-evidence`，并在成功或失败后删除临时根目录。其中一个
+套件通过真实 Configure 页面保存继承开关，并在两个 live Agent 上观察下一步的 schema、
+discovery 与工具行为；另一个覆盖安装、Configure、停用/启用、卸载和 Session 恢复。
 
 测试使用真实 DSH 工具运行时、脚本化 LLM adapter、生产 AgentLoop 和真实 Session。
 端到端套件会创建一次性 `DSH_HOME` 和 Web profile，安装 bundle，走真实 Configure 页面

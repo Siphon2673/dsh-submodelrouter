@@ -12,6 +12,7 @@ const client = readFileSync(`${root}client.js`, 'utf8')
 
 test('the manifest declares a dual-face bundle without a DSH version gate', () => {
   assert.equal(packageJson.name, 'dsh-submodelrouter')
+  assert.equal(packageJson.version, '0.2.0')
   assert.equal(packageJson.type, 'module')
   assert.equal(packageJson.engines?.dsh, undefined)
   assert.equal(packageJson.dsh.manifestVersion, 1)
@@ -76,10 +77,44 @@ test('README declares the tested and structurally compatible DSH versions', () =
   assert.match(readme, /agentOptions/)
   assert.match(readme, /Parent fallback/)
   assert.match(readme, /Plugin-owned Save|one plugin-owned Save/i)
-  assert.match(readme, /Identification is structural/)
+  assert.match(readme, /Identification is\s+structural/)
   assert.match(readme, /native `\{ kind: 'activation', name \}`/)
+  assert.match(readme, /Allow parent route\s+inheritance/)
+  assert.match(readme, /allowInheritance/)
+  assert.match(readme, /explicit `inherit`/)
+  assert.match(readme, /drops `provider`, `model`, and `reasoning_effort`/)
   assert.match(readmeZh, /\|\s*`0\.2\.2-rc\.5`\s*\|\s*已测试\s*\|/)
   assert.match(readmeZh, /\|\s*`0\.2\.2-rc\.1`\s*\|\s*结构兼容，未纳入测试矩阵\s*\|/)
   assert.doesNotMatch(readmeZh, /### 已知不兼容/)
   assert.doesNotMatch(readmeZh, /`0\.2\.2-rc\.2`\s*–\s*`0\.2\.2-rc\.5`/)
+})
+
+
+test('README model-facing copy is migration-clean and excludes legacy omission language', () => {
+  const modelSection = readme.slice(
+    readme.indexOf('## What the model sees'),
+    readme.indexOf('## Parent fallback'),
+  )
+  assert.ok(modelSection.length > 0)
+  for (const legacy of ['Omit `effort`', 'optional `effort`', 'Default / native inheritance', 'supply `provider` and `model`']) {
+    assert.equal(modelSection.includes(legacy), false, `${legacy} in the model-facing README section`)
+  }
+  assert.doesNotMatch(modelSection, /Omit `effort`|optional `effort`/i)
+  assert.match(modelSection, /`effort` is required/)
+  assert.match(modelSection, /`inherit` is an explicit selection/)
+  assert.match(readme, /Rewrite each such call as explicit `inherit`/)
+  assert.match(readme, /Old prompts and replayed Session call shapes that relied\s+on the omitted value must be updated/)
+  assert.match(readmeZh, /请把这类调用改写成显式 `inherit`/)
+})
+
+
+test('the client locale exposes the inheritance switch and Model default without legacy labels', () => {
+  assert.match(client, /inheritanceTitle: 'Allow parent route inheritance'/)
+  assert.match(client, /allowInheritance: value\?\.allowInheritance !== false/)
+  assert.match(client, /When off, effort accepts only normal and high/)
+  assert.match(client, /inheritanceTitle: '允许继承父路由'/)
+  assert.match(client, /关闭后，effort 只接受 normal 和 high/)
+  assert.match(client, /effortDefault: 'Model default'/)
+  assert.match(client, /effortDefault: '模型默认'/)
+  assert.doesNotMatch(client, /Default \/ native inheritance|默认 \/ 原生继承/)
 })

@@ -496,3 +496,73 @@ test('Simplified Chinese covers saved, read-only, incomplete, and catalog states
     }
   }
 })
+
+test('the inheritance switch defaults to on and saves in the same plugin Save', async () => {
+  const harness = await createPageHarness({
+    nativeValue: { enabled: true, allowedModels: [{ provider: 'scripted', model: 'high-model' }] },
+  })
+  try {
+    const { owner, view } = await openPage(harness, {})
+    const toggle = view.getByLabelText('Allow parent route inheritance')
+    assert.equal(toggle.checked, true)
+    assert.ok(view.getByText(/When off, effort accepts only normal and high/))
+
+    const { fireEvent, waitFor } = harness.testing
+    fireEvent.click(toggle)
+    assert.equal(toggle.checked, false)
+    fireEvent.change(view.getByLabelText('Normal Provider'), { target: { value: 'scripted' } })
+    fireEvent.change(view.getByLabelText('Normal Model'), { target: { value: 'high-model' } })
+    fireEvent.click(view.getByRole('button', { name: 'Save' }))
+    await waitFor(() => assert.ok(view.getByText('Saved.')))
+    assert.equal(owner.calls.length, 1)
+    assert.deepEqual(owner.calls[0].ops, [
+      { op: 'set', path: ['allowInheritance'], value: false },
+      { op: 'set', path: ['normal'], value: { provider: 'scripted', model: 'high-model' } },
+    ])
+    assert.equal(harness.nativeForm.writes.length, 0)
+  } finally {
+    harness.cleanup()
+  }
+})
+
+test('a saved-off switch reloads unchecked and the hint states the disabled behavior', async () => {
+  const harness = await createPageHarness({
+    nativeValue: { enabled: true, allowedModels: [{ provider: 'scripted', model: 'high-model' }] },
+  })
+  try {
+    const { view } = await openPage(harness, { allowInheritance: false })
+    assert.equal(view.getByLabelText('Allow parent route inheritance').checked, false)
+    assert.ok(view.getByText(/the model cannot choose inherit/))
+  } finally {
+    harness.cleanup()
+  }
+})
+
+test('the reasoning-effort default is labelled Model default, not native inheritance', async () => {
+  const harness = await createPageHarness({
+    nativeValue: { enabled: true, allowedModels: [{ provider: 'scripted', model: 'high-model' }] },
+  })
+  try {
+    const { view } = await openPage(harness, { high: { provider: 'scripted', model: 'high-model', reasoningEffort: 'high' } })
+    const options = Array.from(view.getByLabelText('High Reasoning effort').options)
+    assert.equal(options.find((option) => option.value === '').textContent, 'Model default')
+    assert.doesNotMatch(view.container.textContent, /Default \/ native inheritance|默认 \/ 原生继承/)
+  } finally {
+    harness.cleanup()
+  }
+})
+
+test('Simplified Chinese renders the inheritance switch and disabled-state hint', async () => {
+  const harness = await createPageHarness({
+    language: 'zh',
+    nativeValue: { enabled: true, allowedModels: [{ provider: 'scripted', model: 'high-model' }] },
+  })
+  try {
+    const { view } = await openPage(harness, { allowInheritance: false })
+    assert.ok(await view.findByText('允许继承父路由'))
+    assert.equal(view.getByLabelText('允许继承父路由').checked, false)
+    assert.ok(view.getByText(/关闭后，effort 只接受 normal 和 high/))
+  } finally {
+    harness.cleanup()
+  }
+})

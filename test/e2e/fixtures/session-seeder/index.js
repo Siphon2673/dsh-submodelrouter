@@ -6,11 +6,11 @@
  * The test decides *when* the operation runs by creating a trigger file, so it
  * can configure the plugin through the real Configure page first.
  */
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 export const name = 'smr-e2e-session-seeder'
-export const inject = ['agents', 'sessionController', 'sessionQuery', 'workspaceController', 'subagents']
+export const inject = ['agents', 'tools', 'sessionController', 'sessionQuery', 'workspaceController', 'subagents']
 
 /** Read one required environment setting. */
 function required(name) {
@@ -154,11 +154,115 @@ async function restore(ctx, artifact) {
   await resumedParent.dispose()
 }
 
+
+/** Read one tool result's text content. */
+function toolText(result) {
+  const content = result?.content
+  if (!Array.isArray(content)) return ''
+  return content.filter((block) => block.type === 'text').map((block) => block.text).join('')
+}
+
+/** Execute one tool call through the real tool runtime for an Agent. */
+async function callTool(ctx, agent, name, args) {
+  const settled = await ctx.tools.execute({
+    calls: [
+      {
+        type: 'tool-call',
+        id: `inspect-${Math.random().toString(36).slice(2)}`,
+        name,
+        arguments: JSON.stringify(args),
+      },
+    ],
+    signal: new AbortController().signal,
+    agent,
+  })
+  const result = settled.results[0].result
+  return {
+    isError: result?.isError === true,
+    error: result?.isError === true ? result.error?.message : undefined,
+    text: toolText(result),
+  }
+}
+
+/** Read the model-facing facts for one live Agent. */
+async function inspectAgent(ctx, agent) {
+  const schemas = ctx.tools.schemas(agent)
+  const schema = schemas.find((tool) => tool.name === 'subagent')
+  const discovery = schemas.find((tool) => tool.name === 'list_subagent_models')
+  const visible = ctx.tools
+    .definitions(agent)
+    .filter((tool) => tool.name === 'subagent' || tool.name === 'list_subagent_models')
+    .map((tool) => tool.name)
+  const missing = await callTool(ctx, agent, 'subagent', { description: 'inspect-missing', prompt: 'x' })
+  const inherit = await callTool(ctx, agent, 'subagent', { description: 'inspect-inherit', prompt: 'x', effort: 'inherit' })
+  const discoveryResult = await callTool(ctx, agent, 'list_subagent_models', {})
+  return {
+    id: String(agent.id),
+    enum: schema?.parameters?.properties?.effort?.enum,
+    required: schema?.parameters?.required,
+    effortDescription: schema?.parameters?.properties?.effort?.description,
+    description: schema?.description,
+    discoveryDescription: discovery?.description,
+    discoveryText: discoveryResult.text,
+    visible,
+    missing,
+    inherit,
+  }
+}
+
+/** Inspect every live Agent once per trigger file. */
+async function inspectLoop(ctx, trigger) {
+  const workspacePath = required('SMR_E2E_WORKDIR')
+  const agents = []
+  for (const label of ['inspect-one', 'inspect-two']) {
+    const path = `${workspacePath}/${label}`
+    await mkdir(path, { recursive: true })
+    const { workspace } = await ctx.workspaceController.create({ path })
+    const { sessionId } = await ctx.sessionController.create({ workspaceId: workspace.workspaceId })
+    await ctx.sessionController.prompt(
+      { requestId: `inspect-${label}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'hello' }] },
+      AbortSignal.timeout(120_000),
+    )
+    const agent = ctx.agents.get(sessionId)
+    if (agent === undefined) throw new Error(`inspect Agent ${sessionId} is not live`)
+    await agent.whenIdle()
+    agents.push(agent)
+  }
+  const deadline = Date.now() + 20_000
+  while (Date.now() < deadline && agents.some((agent) => ctx.tools.get('subagent', agent) === undefined)) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  if (agents.some((agent) => ctx.tools.get('subagent', agent) === undefined)) {
+    throw new Error('the masked subagent tool did not appear for the inspect Agents')
+  }
+  for (;;) {
+    while (!(await exists(trigger))) await new Promise((resolve) => setTimeout(resolve, 100))
+    const artifact = (await readFile(trigger, 'utf8')).trim()
+    await unlink(trigger).catch(() => {})
+    if (artifact.length === 0) throw new Error('the inspect trigger carried no artifact path')
+    const snapshots = []
+    for (const agent of agents) snapshots.push(await inspectAgent(ctx, agent))
+    await publish(artifact, { mode: 'inspect', snapshots, liveAgents: ctx.agents.list().length })
+  }
+}
+
 export function apply(ctx) {
   const mode = process.env.SMR_E2E_MODE
-  if (mode !== 'create' && mode !== 'restore') return
+  if (mode !== 'create' && mode !== 'restore' && mode !== 'inspect') return
   const artifact = required('SMR_E2E_ARTIFACT')
   const trigger = required('SMR_E2E_TRIGGER')
+  if (mode === 'inspect') {
+    const inspectTimer = setTimeout(() => {
+      inspectLoop(ctx, trigger).catch(async (error) => {
+        await publish(`${artifact}.error.json`, {
+          mode,
+          error: error instanceof Error ? `${error.name}: ${error.message}\n${error.stack}` : String(error),
+        }).catch(() => {})
+      })
+    }, 500)
+    ctx.effect(() => () => clearTimeout(inspectTimer), 'smr-e2e-session-seeder inspect timer')
+    return
+  }
   const timer = setTimeout(() => {
     waitForTrigger(trigger, Date.now() + 180_000)
       .then(() => (mode === 'create' ? create(ctx, artifact) : restore(ctx, artifact)))

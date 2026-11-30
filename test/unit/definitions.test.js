@@ -6,17 +6,20 @@ import {
   childIdentityField,
   createDiscoveryDefinition,
   createMaskDefinition,
+  descriptionSuffix,
+  DISCOVERY_DESCRIPTION,
   discoveryText,
   isNativeSubagentDefinition,
   KNOWN_CHILD_IDENTITY_FIELDS,
   maskDescription,
   maskParameters,
   mentionsRemovedRouteField,
+  missingEffortViolation,
   nativeArguments,
   nativeContractProblems,
   nativeShape,
   outputPropertyNames,
-  PLUGIN_DESCRIPTION,
+  pluginDescription,
   promptSectionText,
 } from '../../lib/definitions.js'
 import { allowlistMessage } from '../../lib/fallback.js'
@@ -30,11 +33,16 @@ const RC1_DESCRIPTION =
 const RC5_DESCRIPTION =
   "Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes. Omit `provider`, `model`, and `reasoning_effort` to use child defaults, falling back to compatible parent values. Changing the route can prevent provider-side reuse of the inherited conversation prefix."
 
+/** Exact ON-mode description suffix. */
+const ON_SUFFIX =
+  "`effort` is required and selects how much capability to spend on this delegation: `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive; `inherit` starts the child on the parent route, only when the child must work at your capability."
+
+/** Exact OFF-mode description suffix. */
+const OFF_SUFFIX =
+  "`effort` is required and selects how much capability to spend on this delegation: `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive."
+
 /**
  * Build one reviewed native `subagent` definition fixture.
- *
- * `identity` names the output field the native renderer reads. `childIdentity`
- * selects the value; a `name` child is not a Session id, matching rc.2+.
  *
  * @param {object} [options] - fixture overrides.
  * @param {'name' | 'subagentId' | 'childRef'} [options.identity] - output identity field.
@@ -91,12 +99,24 @@ function execution(signal = new AbortController().signal) {
   return { token: Symbol('token'), signal }
 }
 
-test('mask parameters drop raw routes, keep native delegation fields, and add the effort enum', () => {
+/** Text content of one finalizeContent result. */
+function rendered(content) {
+  return content.map((block) => block.text).join('')
+}
+
+test('mask parameters drop raw routes and add required effort in both modes', () => {
   const { definition } = nativeDefinition({ rc5Parameters: true })
-  const parameters = maskParameters(definition.parameters)
-  assert.deepEqual(Object.keys(parameters.properties), ['cwd', 'description', 'name', 'prompt', 'effort'])
-  assert.deepEqual(parameters.properties.effort.enum, ['normal', 'high'])
-  assert.deepEqual(parameters.required, ['description', 'prompt'])
+  const on = maskParameters(definition.parameters, true)
+  assert.deepEqual(Object.keys(on.properties), ['cwd', 'description', 'name', 'prompt', 'effort'])
+  assert.deepEqual(on.properties.effort.enum, ['normal', 'high', 'inherit'])
+  assert.equal(on.properties.effort.description, effortParameterDescription(true))
+  assert.deepEqual(on.required, ['description', 'prompt', 'effort'])
+
+  const off = maskParameters(definition.parameters, false)
+  assert.deepEqual(off.properties.effort.enum, ['normal', 'high'])
+  assert.equal(off.properties.effort.description, effortParameterDescription(false))
+  assert.deepEqual(off.required, ['description', 'prompt', 'effort'])
+
   assert.deepEqual(Object.keys(definition.parameters.properties), [
     'cwd',
     'description',
@@ -106,42 +126,69 @@ test('mask parameters drop raw routes, keep native delegation fields, and add th
     'model',
     'reasoning_effort',
   ])
+  assert.deepEqual(definition.parameters.required, ['description', 'prompt'])
 })
 
-test('rc.5 description keeps generic wording and drops all removed route fields', () => {
-  const description = maskDescription(RC5_DESCRIPTION)
-  assert.match(description, /^Delegate a self-contained task to a subagent/)
-  assert.match(description, /This tool starts an independently managed subagent/)
-  assert.match(description, /`send_message`/)
+/** The exact `effort` parameter descriptions for one mode. */
+function effortParameterDescription(allowInheritance) {
+  return allowInheritance
+    ? "Required. `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive; `inherit` starts the child on the parent route, only when it must work at your capability."
+    : "Required. `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive."
+}
+
+test('rc.5 description keeps generic wording, strips route copy, and appends the mode suffix', () => {
+  const on = maskDescription(RC5_DESCRIPTION, true)
+  assert.match(on, /^Delegate a self-contained task to a subagent/)
+  assert.match(on, /This tool starts an independently managed subagent/)
+  assert.match(on, /`send_message`/)
+  assert.ok(on.endsWith(ON_SUFFIX))
   for (const field of ROUTE_FIELDS) {
-    assert.equal(description.includes(field), false, `${field} leaked: ${description}`)
+    assert.equal(on.includes(field), false, `${field} leaked: ${on}`)
   }
-  assert.match(description, /`normal` for routine, checkable, or cheap-to-redo work/)
-  assert.match(description, /`high` for work whose result is directly trusted/)
-  assert.match(description, /Omit `effort` to inherit the parent route/)
-  assert.doesNotMatch(description, /shallow/i)
-  assert.doesNotMatch(description, /reopen|retry with High/i)
+  assert.doesNotMatch(on, /Omit `effort`/)
+  assert.doesNotMatch(on, /Changing the route/)
+  assert.doesNotMatch(on, /shallow/i)
+  assert.doesNotMatch(on, /reopen|retry with High/i)
+
+  const off = maskDescription(RC5_DESCRIPTION, false)
+  assert.ok(off.endsWith(OFF_SUFFIX))
+  assert.doesNotMatch(off, /inherit/)
+  for (const field of ROUTE_FIELDS) {
+    assert.equal(off.includes(field), false, `${field} leaked: ${off}`)
+  }
 })
 
-test('rc.1 description is rewritten by the same marker path', () => {
-  const description = maskDescription(RC1_DESCRIPTION)
-  assert.match(description, /^Delegate a self-contained task to a subagent\./)
-  assert.match(description, /The child reports results with `send_message`/)
-  for (const field of ROUTE_FIELDS) {
-    assert.equal(description.includes(field), false, `${field} leaked: ${description}`)
+test('the mode suffixes are the approved contract', () => {
+  assert.equal(descriptionSuffix(true), ON_SUFFIX)
+  assert.equal(descriptionSuffix(false), OFF_SUFFIX)
+  assert.ok(pluginDescription(true).endsWith(ON_SUFFIX))
+  assert.ok(pluginDescription(false).endsWith(OFF_SUFFIX))
+  assert.doesNotMatch(pluginDescription(false), /inherit/)
+})
+
+test('rc.1 description is rewritten by the same sentence filter', () => {
+  for (const allowInheritance of [true, false]) {
+    const description = maskDescription(RC1_DESCRIPTION, allowInheritance)
+    assert.match(description, /^Delegate a self-contained task to a subagent\./)
+    assert.match(description, /The child reports results with `send_message`/)
+    for (const field of ROUTE_FIELDS) {
+      assert.equal(description.includes(field), false, `${field} leaked: ${description}`)
+    }
+    assert.ok(description.endsWith(allowInheritance ? ON_SUFFIX : OFF_SUFFIX))
   }
-  assert.match(description, /Omit `effort` to inherit the parent route/)
 })
 
 test('an unrecognised description drops route sentences and keeps the rest', () => {
   const description = maskDescription(
     'Delegate a scoped implementation to a subagent. Set provider, model, and reasoning_effort when you delegate. The child keeps its own context.',
+    true,
   )
   assert.match(description, /^Delegate a scoped implementation to a subagent\./)
   assert.match(description, /The child keeps its own context\./)
   assert.equal(description.includes('provider'), false)
   assert.equal(description.includes('model'), false)
-  assert.match(description, /Omit `effort` to inherit the parent route/)
+  assert.equal(description.includes('reasoning_effort'), false)
+  assert.ok(description.endsWith(ON_SUFFIX))
 })
 
 test('a description that is only route copy falls back to the plugin-owned copy', () => {
@@ -151,15 +198,28 @@ test('a description that is only route copy falls back to the plugin-owned copy'
     '',
     undefined,
   ]) {
-    assert.equal(maskDescription(description), PLUGIN_DESCRIPTION)
+    assert.equal(maskDescription(description, true), pluginDescription(true))
+    assert.equal(maskDescription(description, false), pluginDescription(false))
   }
-  assert.match(PLUGIN_DESCRIPTION, /^Delegate a self-contained task to a subagent/)
-  assert.match(PLUGIN_DESCRIPTION, /`normal` for routine, checkable, or cheap-to-redo work/)
-  assert.match(PLUGIN_DESCRIPTION, /Omit `effort` to inherit the parent route/)
-  assert.match(PLUGIN_DESCRIPTION, /warns and starts the child with parent inheritance/)
+  assert.match(pluginDescription(true), /^Delegate a self-contained task to a subagent/)
+  assert.match(pluginDescription(true), /`normal` for routine, checkable, or cheap-to-redo work/)
+  assert.ok(pluginDescription(true).endsWith(ON_SUFFIX))
   for (const field of ROUTE_FIELDS) {
-    assert.equal(PLUGIN_DESCRIPTION.includes(field), false, `${field} leaked`)
+    assert.equal(pluginDescription(true).includes(field), false, `${field} leaked`)
   }
+})
+
+test('OFF mode drops native inheritance and omission copy', () => {
+  const inheritance = maskDescription('Delegate a task. Parent inheritance is automatic.', false)
+  assert.doesNotMatch(inheritance, /inherit/i)
+  assert.ok(inheritance.endsWith(OFF_SUFFIX))
+
+  const omission = maskDescription('Delegate a task. Omit `effort` to inherit the parent route.', true)
+  assert.doesNotMatch(omission, /omit|omission|inherit the parent route/i)
+  assert.ok(omission.endsWith(ON_SUFFIX))
+
+  const onlyStale = maskDescription('Parent inheritance is automatic.', false)
+  assert.equal(onlyStale, pluginDescription(false))
 })
 
 test('native arguments preserve non-model parameters', () => {
@@ -195,10 +255,7 @@ test('native surface recognition rejects foreign or incomplete structures', () =
       'missing model-selection parameters',
       { ...definition, parameters: { type: 'object', properties: { prompt: {} } } },
     ],
-    [
-      'render is not a function',
-      { ...definition, output: { ...definition.output, render: 'nope' } },
-    ],
+    ['render is not a function', { ...definition, output: { ...definition.output, render: 'nope' } }],
     [
       'kind is missing',
       {
@@ -238,7 +295,11 @@ test('the structural gate reports every missing signal with field names', () => 
   assert.ok(problems.some((problem) => /provider/.test(problem)), problems.join('\n'))
   assert.ok(problems.some((problem) => /output\.render/.test(problem)), problems.join('\n'))
   assert.ok(problems.some((problem) => /kind/.test(problem)), problems.join('\n'))
-  const shape = nativeShape({ name: 'subagent', parameters: { properties: { prompt: {} } }, output: { schema: { properties: { kind: { const: 'activation' } } } } })
+  const shape = nativeShape({
+    name: 'subagent',
+    parameters: { properties: { prompt: {} } },
+    output: { schema: { properties: { kind: { const: 'activation' } } } },
+  })
   assert.match(shape, /parameters=\[prompt\]/)
   assert.match(shape, /output=\[kind\]/)
 })
@@ -294,29 +355,59 @@ test('route-field detection matches names, not unrelated prose', () => {
   assert.equal(mentionsRemovedRouteField('The parent route inherits.'), false)
 })
 
-test('invalid effort fails before the native call', async () => {
-  const { definition, calls } = nativeDefinition()
-  const mask = createMaskDefinition(definition, () => ({}))
-  await assert.rejects(mask.execute({ description: 'd', prompt: 'p', effort: 'medium' }, execution()), /invalid arguments/)
-  assert.equal(calls.length, 0)
+test('a missing effort fails before the native call with the mode-specific message', async () => {
+  for (const allowInheritance of [true, false]) {
+    const { definition, calls } = nativeDefinition()
+    const mask = createMaskDefinition(definition, () => ({}), allowInheritance)
+    await assert.rejects(mask.execute({ description: 'd', prompt: 'p' }, execution()), (error) => {
+      assert.equal(
+        error.message,
+        `invalid arguments: ${missingEffortViolation(allowInheritance)}`,
+      )
+      assert.match(error.message, allowInheritance ? /choose `normal`, `high`, or `inherit`/ : /choose `normal` or `high`/)
+      return true
+    })
+    assert.equal(calls.length, 0)
+    assert.equal(missingEffortViolation(allowInheritance).includes('inherit'), allowInheritance)
+  }
 })
 
-test('omitted effort calls the native tool with no route fields and no suffix', async () => {
+test('invalid enum values keep the runtime enum-list message', async () => {
+  for (const allowInheritance of [true, false]) {
+    const { definition, calls } = nativeDefinition()
+    const mask = createMaskDefinition(definition, () => ({}), allowInheritance)
+    await assert.rejects(
+      mask.execute({ description: 'd', prompt: 'p', effort: 'medium' }, execution()),
+      /invalid arguments: "effort" must be one of/,
+    )
+    assert.equal(calls.length, 0)
+  }
+})
+
+test('explicit inherit calls the native tool with no route fields and renders the marker', async () => {
   const { definition, calls } = nativeDefinition({ identity: 'name', childIdentity: 'reviewer' })
-  const mask = createMaskDefinition(definition, () => ({}))
+  const mask = createMaskDefinition(definition, () => ({}), true)
   const exec = execution()
-  const value = await mask.execute({ description: 'd', prompt: 'p' }, exec)
+  const value = await mask.execute({ description: 'd', prompt: 'p', effort: 'inherit' }, exec)
   assert.deepEqual(calls, [{ description: 'd', prompt: 'p' }])
   assert.deepEqual(value, { kind: 'activation', name: 'reviewer' })
-  assert.equal(mask.finalizeContent(exec, { isError: false, content: [] }), undefined)
+  const content = mask.finalizeContent(exec, { isError: false, content: [{ type: 'text', text: 'started subagent reviewer' }] })
+  assert.deepEqual(content, [
+    { type: 'text', text: 'started subagent reviewer' },
+    { type: 'text', text: ' (effort: inherit)' },
+  ])
 })
 
 test('explicit tier translates to native fields and renders the tier', async () => {
   const { definition, calls } = nativeDefinition({ identity: 'name', childIdentity: 'reviewer' })
-  const mask = createMaskDefinition(definition, () => ({
-    normal: { provider: 'p', model: 'normal-model' },
-    high: { provider: 'p', model: 'high-model', reasoningEffort: 'high' },
-  }))
+  const mask = createMaskDefinition(
+    definition,
+    () => ({
+      normal: { provider: 'p', model: 'normal-model' },
+      high: { provider: 'p', model: 'high-model', reasoningEffort: 'high' },
+    }),
+    true,
+  )
   const exec = execution()
   const value = await mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, exec)
   assert.deepEqual(calls, [
@@ -330,33 +421,32 @@ test('explicit tier translates to native fields and renders the tier', async () 
   ])
 })
 
-test('unconfigured tier makes exactly one parent call and names the rc.5 child', async () => {
+test('an unconfigured tier makes exactly one parent call and names the rc.5 child', async () => {
   const { definition, calls } = nativeDefinition({ identity: 'name', childIdentity: 'reviewer' })
-  const mask = createMaskDefinition(definition, () => ({}))
+  const mask = createMaskDefinition(definition, () => ({}), true)
   const exec = execution()
   await mask.execute({ description: 'd', prompt: 'p', effort: 'normal' }, exec)
   assert.deepEqual(calls, [{ description: 'd', prompt: 'p' }])
   const content = mask.finalizeContent(exec, { isError: false, content: [{ type: 'text', text: 'started subagent reviewer' }] })
-  assert.match(content.at(-1).text, /effort tier "normal" could not be used because the selected tier is not configured/)
-  assert.match(content.at(-1).text, /subagent reviewer started with parent inheritance instead/)
+  assert.match(rendered(content), /effort tier "normal" could not be used because the selected tier is not configured/)
+  assert.match(rendered(content), /subagent reviewer started on the parent route instead\.$/)
 })
 
 test('unknown child identity still routes and uses generic fallback wording', async () => {
   const { definition, calls } = nativeDefinition({ identity: 'childRef', childIdentity: 'opaque' })
-  const mask = createMaskDefinition(definition, () => ({}))
+  const mask = createMaskDefinition(definition, () => ({}), true)
   const exec = execution()
   await mask.execute({ description: 'd', prompt: 'p', effort: 'normal' }, exec)
   assert.deepEqual(calls, [{ description: 'd', prompt: 'p' }])
   const content = mask.finalizeContent(exec, { isError: false, content: [{ type: 'text', text: 'started subagent opaque' }] })
-  assert.match(content.at(-1).text, /; the subagent started with parent inheritance instead\.$/)
-  assert.doesNotMatch(content.at(-1).text, /opaque started/)
+  assert.match(rendered(content), /; the subagent started on the parent route instead\.$/)
+  assert.doesNotMatch(rendered(content), /opaque started/)
 })
 
 test('incomplete tier configuration also makes exactly one parent call', async () => {
   const { definition, calls } = nativeDefinition()
-  const mask = createMaskDefinition(definition, () => ({ normal: { provider: 'p' } }))
-  const exec = execution()
-  await mask.execute({ description: 'd', prompt: 'p', effort: 'normal' }, exec)
+  const mask = createMaskDefinition(definition, () => ({ normal: { provider: 'p' } }), true)
+  await mask.execute({ description: 'd', prompt: 'p', effort: 'normal' }, execution())
   assert.deepEqual(calls, [{ description: 'd', prompt: 'p' }])
 })
 
@@ -367,14 +457,14 @@ test('a recognized selected-call failure makes exactly one parent call', async (
     if (args.provider !== undefined) throw new Error(allowlistMessage({ provider: 'p', model: 'm' }))
     return { kind: 'activation', name: 'fallback-child' }
   }
-  const mask = createMaskDefinition(definition, () => ({ normal: { provider: 'p', model: 'm' } }))
+  const mask = createMaskDefinition(definition, () => ({ normal: { provider: 'p', model: 'm' } }), true)
   const exec = execution()
   await mask.execute({ description: 'd', prompt: 'p', effort: 'normal' }, exec)
   assert.equal(calls.length, 2)
   assert.deepEqual(calls[1], { description: 'd', prompt: 'p' })
   const content = mask.finalizeContent(exec, { isError: false, content: [{ type: 'text', text: 'started subagent fallback-child' }] })
-  assert.match(content.at(-1).text, /not authorized for this Session/)
-  assert.match(content.at(-1).text, /subagent fallback-child started/)
+  assert.match(rendered(content), /not authorized for this Session/)
+  assert.match(rendered(content), /subagent fallback-child started on the parent route instead\.$/)
 })
 
 test('every known and future native allowlist suffix is eligible', async () => {
@@ -385,7 +475,7 @@ test('every known and future native allowlist suffix is eligible', async () => {
       if (args.provider !== undefined) throw new Error(allowlistMessage({ provider: 'p', model: 'm' }) + suffix)
       return { kind: 'activation', name: 'fallback-child' }
     }
-    const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }))
+    const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }), true)
     await mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution())
     assert.equal(calls.length, 2, `suffix ${JSON.stringify(suffix)}`)
   }
@@ -404,7 +494,7 @@ test('unrecognized failures are rethrown without fallback', async () => {
       calls.push(args)
       throw failure
     }
-    const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }))
+    const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }), true)
     await assert.rejects(mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution()), (error) => error === failure)
     assert.equal(calls.length, 1, failure.message)
   }
@@ -418,7 +508,7 @@ test('cancellation wins over a recognized failure', async () => {
     controller.abort()
     throw new LlmError('missing', 'NO_ADAPTER')
   }
-  const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }))
+  const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }), true)
   await assert.rejects(mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution(controller.signal)))
   assert.equal(calls.length, 1)
 })
@@ -430,18 +520,15 @@ test('fallback failure propagates without another attempt', async () => {
     if (args.provider !== undefined) throw new LlmError('missing', 'NO_ADAPTER')
     throw new Error('fallback failed')
   }
-  const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }))
-  await assert.rejects(
-    mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution()),
-    /fallback failed/,
-  )
+  const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }), true)
+  await assert.rejects(mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution()), /fallback failed/)
   assert.equal(calls.length, 2)
 })
 
-test('live configuration changes affect the next delegation only', async () => {
+test('live tier configuration changes affect the next delegation only', async () => {
   const { definition, calls } = nativeDefinition()
   let config = { high: { provider: 'p', model: 'first' } }
-  const mask = createMaskDefinition(definition, () => config)
+  const mask = createMaskDefinition(definition, () => config, true)
   await mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution())
   config = { high: { provider: 'p', model: 'second' } }
   await mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution())
@@ -450,30 +537,65 @@ test('live configuration changes affect the next delegation only', async () => {
 
 test('a failed execution appends no content', async () => {
   const { definition } = nativeDefinition()
-  const mask = createMaskDefinition(definition, () => ({}))
+  const mask = createMaskDefinition(definition, () => ({}), true)
   const exec = execution()
   await mask.execute({ description: 'd', prompt: 'p', effort: 'normal' }, exec)
   assert.equal(mask.finalizeContent(exec, { isError: true, content: [{ type: 'text', text: 'Error' }] }), undefined)
 })
 
-test('discovery reports tier status without routes', () => {
-  const config = {
-    normal: { provider: 'p', model: 'normal-secret-route' },
-  }
-  const text = discoveryText(config)
-  assert.match(text, /normal: .*Status: configured/)
-  assert.match(text, /high: .*Status: not configured/)
-  assert.match(text, /Omit `effort` to inherit the parent route without a warning/)
-  assert.match(text, /never adds Subagent authorization/)
+test('discovery ON reports the inherit entry and tier status without routes', () => {
+  const config = { normal: { provider: 'p', model: 'normal-secret-route' } }
+  const text = discoveryText(config, true)
+  assert.equal(
+    text,
+    [
+      'Effort tiers for `subagent`:',
+      '- normal: routine, checkable, or cheap-to-redo work. Status: configured.',
+      '- high: work whose result is directly trusted or whose errors are expensive. Status: not configured.',
+      '- inherit: starts the child on the parent route, only when it must work at your capability. Not an effort tier; not subject to the native allowlist.',
+      '`effort` is required; a call without it is rejected before a child starts. Selecting a configured tier uses its route; an unconfigured or unauthorized tier warns and starts the child on the parent route instead.',
+      "Tier selection never adds Subagent authorization. Configure both tiers on this plugin's Configure page under Plugins, and start a new Session after changing Subagent authorization.",
+    ].join('\n'),
+  )
   assert.doesNotMatch(text, /normal-secret-route/)
-  assert.doesNotMatch(text, /provider\/model route/)
+  assert.doesNotMatch(text, /omission|Omit `effort`/)
 })
 
-test('discovery tool exposes no route parameters', () => {
-  const discovery = createDiscoveryDefinition(() => ({}))
-  assert.equal(discovery.name, 'list_subagent_models')
-  assert.deepEqual(Object.keys(discovery.parameters.properties), [])
-  assert.equal(discovery.output.schema.type, 'string')
+test('discovery OFF drops the inherit entry and states that inheritance is disabled', () => {
+  const text = discoveryText({}, false)
+  assert.equal(
+    text,
+    [
+      'Effort tiers for `subagent`:',
+      '- normal: routine, checkable, or cheap-to-redo work. Status: not configured.',
+      '- high: work whose result is directly trusted or whose errors are expensive. Status: not configured.',
+      '`effort` is required; a call without it is rejected before a child starts. Parent route inheritance is disabled by this plugin\'s setting, so only `normal` and `high` are accepted. Selecting a configured tier uses its route; an unconfigured or unauthorized tier warns and starts the child on the parent route instead.',
+      "Tier selection never adds Subagent authorization. Configure both tiers on this plugin's Configure page under Plugins, and start a new Session after changing Subagent authorization.",
+    ].join('\n'),
+  )
+  assert.doesNotMatch(text, /- inherit:/)
+  assert.doesNotMatch(text, /omission|Omit `effort`/)
+})
+
+test('the discovery definition follows the mode and exposes no route parameters', () => {
+  for (const allowInheritance of [true, false]) {
+    const discovery = createDiscoveryDefinition(() => ({}), allowInheritance)
+    assert.equal(discovery.name, 'list_subagent_models')
+    assert.equal(discovery.description, DISCOVERY_DESCRIPTION)
+    assert.deepEqual(Object.keys(discovery.parameters.properties), [])
+    assert.equal(discovery.output.schema.type, 'string')
+    const text = discovery.execute()
+    assert.equal(text.includes('- inherit:'), allowInheritance)
+    assert.equal(text.includes('Parent route inheritance is disabled'), !allowInheritance)
+  }
+})
+
+test('the discovery description is the approved contract', () => {
+  assert.equal(
+    DISCOVERY_DESCRIPTION,
+    'Inspect the `effort` values accepted by `subagent` without changing the current Agent. Returns the accepted values, tier configuration status, the required-selection rule, and Parent-fallback behavior. It never returns raw provider/model routes or claims that the current Session authorizes a route.',
+  )
+  assert.doesNotMatch(DISCOVERY_DESCRIPTION, /omission|Omit `effort`/)
 })
 
 test('the prompt template carries the complete rc.5 guidance', () => {

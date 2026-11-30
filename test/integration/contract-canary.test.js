@@ -11,6 +11,7 @@ import { assembleContextFor } from '@deepseek-ai/dsh-agent'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import {
   childIdentityField,
+  descriptionSuffix,
   isNativeSubagentDefinition,
   maskDescription,
   mentionsRemovedRouteField,
@@ -46,7 +47,7 @@ test('canary: the native description can be rewritten without route copy', async
   try {
     const native = h.native('subagent')
     assert.ok(native, 'the native "subagent" tool is not mounted')
-    const description = maskDescription(native.description)
+    const description = maskDescription(native.description, true)
     const leaked = ROUTE_FIELDS.filter((field) => description.includes(field))
     assert.deepEqual(
       leaked,
@@ -63,6 +64,10 @@ test('canary: the native description can be rewritten without route copy', async
     )
     assert.match(description, /`normal` for routine, checkable, or cheap-to-redo work/)
     assert.match(description, /`high` for work whose result is directly trusted/)
+    assert.ok(description.endsWith(descriptionSuffix(true)))
+    const off = maskDescription(native.description, false)
+    assert.ok(off.endsWith(descriptionSuffix(false)))
+    assert.doesNotMatch(off, /inherit/)
   } finally {
     await h.dispose()
   }

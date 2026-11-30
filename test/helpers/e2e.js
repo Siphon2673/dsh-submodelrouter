@@ -4,6 +4,7 @@
  * effective home is under the run's own temporary root before starting.
  */
 import { spawn, spawnSync } from 'node:child_process'
+import net from 'node:net'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -179,6 +180,45 @@ export async function stopProcess(child) {
   const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
   await exited
   clearTimeout(timer)
+}
+
+/** Allocate one free loopback port. */
+export async function freePort() {
+  const server = net.createServer()
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  await new Promise((resolve) => server.close(resolve))
+  return port
+}
+
+/** Click through the DOM even when font-less headless layout gives zero size. */
+export async function domClick(locator) {
+  await locator.waitFor({ state: 'attached', timeout: 20_000 })
+  await locator.evaluate((element) => element.click())
+}
+
+/** Wait for body text to contain one literal substring. */
+export async function waitForText(page, text, timeout = 20_000) {
+  await page.waitForFunction((needle) => document.body.textContent.includes(needle), text, { timeout })
+}
+
+/** Dismiss the first-run workspace onboarding if it is present. */
+export async function dismissOnboarding(page) {
+  const cont = page.getByRole('button', { name: 'Continue' })
+  if ((await cont.count()) > 0) {
+    await domClick(cont.first())
+    await page.waitForTimeout(1500)
+  }
+}
+
+/** Read the profile's user patch layer. */
+export function profilePatch(run) {
+  return readFileSync(resolve(run.profileDir, 'cordis.patch.yml'), 'utf8')
+}
+
+/** Read the profile manifest. */
+export function profileManifest(run) {
+  return JSON.parse(readFileSync(resolve(run.profileDir, 'package.json'), 'utf8'))
 }
 
 /**

@@ -140,7 +140,7 @@ test('workflow children keep the parent route and the workflow definition is unt
       ['description', 'prompt'],
     )
     const masked = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
-    assert.deepEqual(masked.parameters.properties.effort.enum, ['normal', 'high'])
+    assert.deepEqual(masked.parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
 
     const forkCall = await h.call('subagent_fork', { description: 'fork', prompt: 'fork it' })
     assert.equal(forkCall.isError, false)

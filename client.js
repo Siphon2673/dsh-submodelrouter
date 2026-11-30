@@ -14,10 +14,10 @@ window.__ModuleLoader__.load({
     const ROW_KEY = 'dsh-submodelrouter#submodelrouter'
 
     const en = {
-      summary: 'Choose the Normal and High routes used by subagent effort tiers.',
+      summary: 'Choose the Normal and High routes and the inheritance policy used by subagent effort tiers.',
       title: 'Effort tiers',
       intro:
-        'Choose one provider and model for each delegation tier. The plugin reads Subagent authorization; it never changes it.',
+        'Choose one provider and model for each delegation tier. The inheritance switch decides whether the model may select inherit. The plugin reads Subagent authorization; it never changes it.',
       authLoading: 'Reading Subagent authorization…',
       authUnavailable: 'Subagent authorization settings are not available in this deployment.',
       authEnabled: 'Subagent model authorization is enabled.',
@@ -36,7 +36,10 @@ window.__ModuleLoader__.load({
       provider: 'Provider',
       model: 'Model',
       effort: 'Reasoning effort',
-      effortDefault: 'Default / native inheritance',
+      effortDefault: 'Model default',
+      inheritanceTitle: 'Allow parent route inheritance',
+      inheritanceHint:
+        'When off, effort accepts only normal and high; the model cannot choose inherit. An unconfigured or unauthorized tier still falls back to the parent route with a warning.',
       notConfigured: 'Not configured',
       notAllowed: 'not currently allowed',
       unavailable: 'currently unavailable',
@@ -61,9 +64,10 @@ window.__ModuleLoader__.load({
     }
 
     const zh = {
-      summary: '为子代理的两档 effort 选择 Normal 与 High 路由。',
+      summary: '为子代理的两档 effort 选择 Normal 与 High 路由，并设置父路由继承策略。',
       title: 'Effort 档位',
-      intro: '为两个委派档位各选择一个 provider 和 model。插件只读取 Subagent 授权，不会修改它。',
+      intro:
+        '为两个委派档位各选择一个 provider 和 model。继承开关决定模型是否可以选择 inherit；插件只读取 Subagent 授权，不会修改它。',
       authLoading: '正在读取 Subagent 授权…',
       authUnavailable: '此部署未提供 Subagent 授权设置。',
       authEnabled: 'Subagent 模型授权已启用。',
@@ -81,7 +85,10 @@ window.__ModuleLoader__.load({
       provider: 'Provider',
       model: 'Model',
       effort: 'Reasoning effort',
-      effortDefault: '默认 / 原生继承',
+      effortDefault: '模型默认',
+      inheritanceTitle: '允许继承父路由',
+      inheritanceHint:
+        '关闭后，effort 只接受 normal 和 high，模型不能选择 inherit；未配置或未授权的档位仍会带警告回退到父路由。',
       notConfigured: '未配置',
       notAllowed: '当前未授权',
       unavailable: '当前不可用',
@@ -122,9 +129,10 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Normalize the stored two-tier value. */
+    /** Normalize the stored value; a missing inheritance key means allowed. */
     function normalizeConfig(value) {
       return {
+        allowInheritance: value?.allowInheritance !== false,
         normal: normalizeTier(value?.normal),
         high: normalizeTier(value?.high),
       }
@@ -141,7 +149,11 @@ window.__ModuleLoader__.load({
 
     /** Whether two normalized configurations are identical. */
     function sameConfig(left, right) {
-      return sameTier(left.normal, right.normal) && sameTier(left.high, right.high)
+      return (
+        left.allowInheritance === right.allowInheritance &&
+        sameTier(left.normal, right.normal) &&
+        sameTier(left.high, right.high)
+      )
     }
 
     /** A tier with only one half of an exact route is an invalid partial draft. */
@@ -469,10 +481,21 @@ window.__ModuleLoader__.load({
 
       const disabled = !writable || saving || conflicted
 
-      const edit = (tier, patch) => {
-        const current = draft ?? { normal: { ...base.normal }, high: { ...base.high } }
+      /** Start from the draft, or copy the saved value and capture its revision. */
+      const beginDraft = () => {
+        const current = draft ?? { ...base, normal: { ...base.normal }, high: { ...base.high } }
         if (draft === null && snapshot.revision !== undefined) setDraftRevision(snapshot.revision)
+        return current
+      }
+
+      const edit = (tier, patch) => {
+        const current = beginDraft()
         setDraft({ ...current, [tier]: { ...current[tier], ...patch } })
+        setOutcome(null)
+      }
+
+      const editInheritance = (allowInheritance) => {
+        setDraft({ ...beginDraft(), allowInheritance })
         setOutcome(null)
       }
 
@@ -488,6 +511,9 @@ window.__ModuleLoader__.load({
       const save = async () => {
         if (!dirty || disabled || partial) return
         const ops = []
+        if (value.allowInheritance !== base.allowInheritance) {
+          ops.push({ op: 'set', path: ['allowInheritance'], value: value.allowInheritance })
+        }
         for (const tier of ['normal', 'high']) {
           const current = base[tier]
           const next = value[tier]
@@ -601,6 +627,37 @@ window.__ModuleLoader__.load({
             'p',
             { style: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' } },
             `${t('authPathLabel')}: ${t('authPath')}`,
+          ),
+        ),
+        h(
+          'section',
+          {
+            style: {
+              border: '0.5px solid var(--dsw-alias-border-l3)',
+              borderRadius: 'var(--dsw-radius-lg)',
+              background: 'var(--dsw-alias-bg-layer-1)',
+              padding: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            },
+          },
+          h(
+            'label',
+            { style: { display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, fontWeight: 500 } },
+            h('input', {
+              type: 'checkbox',
+              checked: value.allowInheritance,
+              disabled,
+              'aria-label': t('inheritanceTitle'),
+              onChange: (event) => editInheritance(event.target.checked),
+            }),
+            t('inheritanceTitle'),
+          ),
+          h(
+            'p',
+            { style: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' } },
+            t('inheritanceHint'),
           ),
         ),
         routes.length === 0

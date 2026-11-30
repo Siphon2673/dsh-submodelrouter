@@ -1,51 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import net from 'node:net'
-import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import {
   createDisposableRun,
   digest,
+  dismissOnboarding,
+  domClick,
+  freePort,
   initializeProfile,
   installBundle,
+  profileManifest,
+  profilePatch,
   startWeb,
   stopProcess,
+  waitForText,
   writeEvidence,
 } from '../helpers/e2e.js'
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
 const providerBundle = resolve(repoRoot, 'test/e2e/fixtures/provider-bundle')
 const enabled = process.env.DSH_E2E === '1'
-
-/** Allocate one free loopback port. */
-async function freePort() {
-  const server = net.createServer()
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const { port } = server.address()
-  await new Promise((resolve) => server.close(resolve))
-  return port
-}
-
-/** Click through the DOM even when font-less headless layout gives zero size. */
-async function domClick(locator) {
-  await locator.waitFor({ state: 'attached', timeout: 20_000 })
-  await locator.evaluate((element) => element.click())
-}
-
-/** Wait for body text to contain one literal substring. */
-async function waitForText(page, text, timeout = 20_000) {
-  await page.waitForFunction((needle) => document.body.textContent.includes(needle), text, { timeout })
-}
-
-/** Dismiss the first-run workspace onboarding if it is present. */
-async function dismissOnboarding(page) {
-  const cont = page.getByRole('button', { name: 'Continue' })
-  if ((await cont.count()) > 0) {
-    await domClick(cont.first())
-    await page.waitForTimeout(1500)
-  }
-}
 
 /** Poll a predicate until it succeeds or the deadline passes. */
 async function waitUntil(predicate, timeout = 20_000) {
@@ -55,16 +30,6 @@ async function waitUntil(predicate, timeout = 20_000) {
     await new Promise((resolve) => setTimeout(resolve, 250))
   }
   throw new Error('timed out waiting for the disposable profile change')
-}
-
-/** Read the profile's user patch layer. */
-function profilePatch(run) {
-  return readFileSync(resolve(run.profileDir, 'cordis.patch.yml'), 'utf8')
-}
-
-/** Read the profile manifest. */
-function profileManifest(run) {
-  return JSON.parse(readFileSync(resolve(run.profileDir, 'package.json'), 'utf8'))
 }
 
 test(
@@ -124,6 +89,8 @@ test(
       await domClick(page.getByRole('button', { name: 'Configure Submodel router' }))
       await waitForText(page, 'Subagent model authorization is enabled.')
       await waitForText(page, 'Native settings: Plugins → Subagent')
+      assert.equal(await page.getByLabel('Allow parent route inheritance').isChecked(), true)
+      await waitForText(page, 'When off, effort accepts only normal and high')
       evidence.steps.push({ step: 'configure-page-opened' })
 
       // The native Subagent settings page remains its own page.
@@ -154,13 +121,15 @@ test(
       await page.getByLabel('High Provider').last().selectOption('scripted')
       await page.getByLabel('High Model').last().selectOption('high-model')
       await page.getByLabel('High Reasoning effort').last().selectOption('high')
+      await domClick(page.getByLabel('Allow parent route inheritance'))
       await page.getByRole('button', { name: 'Save', exact: true }).last().click()
       await waitForText(page, 'Saved.')
       const savedPatch = profilePatch(run)
       assert.match(savedPatch, /id: submodelrouter/)
+      assert.match(savedPatch, /allowInheritance: false/)
       assert.match(savedPatch, /normal:\n\s+provider: scripted\n\s+model: child-model/)
       assert.match(savedPatch, /high:\n\s+provider: scripted\n\s+model: high-model\n\s+reasoningEffort: high/)
-      evidence.steps.push({ step: 'tier-mapping-saved', patchDigest: digest(savedPatch) })
+      evidence.steps.push({ step: 'tier-mapping-and-switch-saved', patchDigest: digest(savedPatch) })
 
       // A reload preserves the mapping.
       await page.reload({ waitUntil: 'domcontentloaded' })
@@ -172,6 +141,7 @@ test(
       await page.waitForTimeout(800)
       await domClick(page.getByRole('button', { name: 'Configure Submodel router' }))
       await waitForText(page, 'Subagent model authorization is enabled.')
+      assert.equal(await page.getByLabel('Allow parent route inheritance').isChecked(), false)
       assert.equal(await page.getByLabel('Normal Provider').last().inputValue(), 'scripted')
       assert.equal(await page.getByLabel('Normal Model').last().inputValue(), 'child-model')
       assert.equal(await page.getByLabel('High Provider').last().inputValue(), 'scripted')
@@ -199,6 +169,7 @@ test(
       )
       await domClick(page.getByRole('button', { name: 'Configure Submodel router' }))
       await waitForText(page, 'Subagent model authorization is enabled.')
+      assert.equal(await page.getByLabel('Allow parent route inheritance').isChecked(), false)
       assert.equal(await page.getByLabel('High Model').last().inputValue(), 'high-model')
       evidence.steps.push({ step: 'row-disable-enable' })
 
@@ -217,6 +188,7 @@ test(
       }, 60_000)
       const retained = profilePatch(run)
       assert.match(retained, /id: submodelrouter/)
+      assert.match(retained, /allowInheritance: false/)
       assert.match(retained, /model: high-model/)
       evidence.steps.push({ step: 'uninstalled-settings-retained' })
 
@@ -237,7 +209,7 @@ test(
       assert.equal(reinstalledDump.status, 0, reinstalledDump.stderr)
       assert.match(
         reinstalledDump.stdout,
-        /- id: submodelrouter\n  name: dsh-submodelrouter\n  config:\n    normal:\n      provider: scripted\n      model: child-model/,
+        /- id: submodelrouter\n  name: dsh-submodelrouter\n  config:\n    allowInheritance: false\n    normal:\n      provider: scripted\n      model: child-model/,
       )
       assert.match(reinstalledDump.stdout, /model: high-model\n      reasoningEffort: high/)
       evidence.steps.push({ step: 'reinstalled-settings-recovered' })

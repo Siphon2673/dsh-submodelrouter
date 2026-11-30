@@ -158,7 +158,7 @@ test('a native tool/provider reload is rebuilt from the current definition', asy
     let schema = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
     assert.ok(schema.parameters.properties.effort)
     assert.equal(schema.parameters.properties.provider, undefined)
-    const afterNativeReload = await h.delegate({ description: 'x', prompt: 'y' })
+    const afterNativeReload = await h.delegate({ description: 'x', prompt: 'y', effort: 'inherit' })
     assert.equal(afterNativeReload.isError, false)
     assert.equal(h.liveAgents(), 2)
 
@@ -176,9 +176,9 @@ test('a native tool/provider reload is rebuilt from the current definition', asy
       'agent_preset',
       'effort',
     ])
-    const afterDefinitionChange = await h.delegate({ description: 'x', prompt: 'y' })
+    const afterDefinitionChange = await h.delegate({ description: 'x', prompt: 'y', effort: 'inherit' })
     assert.equal(afterDefinitionChange.isError, false)
-    assert.equal(contentText(afterDefinitionChange), 'replacement started replacement-child')
+    assert.equal(contentText(afterDefinitionChange), 'replacement started replacement-child (effort: inherit)')
 
     disposeReplacement()
     await settle()
@@ -314,11 +314,11 @@ test('an unknown child identity still routes and reports the contract once', asy
 
       const scope = scopeOf(h.agent.ctx)
       const schema = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
-      assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high'])
+      assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
 
       const fallback = await h.delegate({ description: 'unknown', prompt: 'do it', effort: 'high' })
       assert.equal(fallback.isError, false)
-      assert.match(contentText(fallback), /; the subagent started with parent inheritance instead\.$/)
+      assert.match(contentText(fallback), /; the subagent started on the parent route instead\.$/)
       assert.doesNotMatch(contentText(fallback), /opaque-child started with parent inheritance/)
       assert.equal(calls.length, 2)
       assert.equal(calls[0].provider, PROVIDER)
@@ -361,7 +361,7 @@ test('a native description that cannot be rewritten is logged once and still mas
 
       const scope = scopeOf(h.agent.ctx)
       const schema = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
-      assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high'])
+      assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
       assert.match(schema.description, /^Delegate a self-contained task to a subagent/)
       assert.doesNotMatch(schema.description, /`provider`|`model`|`reasoning_effort`/)
 
@@ -416,13 +416,101 @@ test('a rewriteable native description is not reported as a fallback', async () 
       )
       const scope = scopeOf(h.agent.ctx)
       const schema = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
-      assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high'])
+      assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
       assert.doesNotMatch(schema.description, /`provider`|`model`|`reasoning_effort`/)
     } finally {
       await fiber.dispose()
     }
   } finally {
     h.ctx.logger.error = originalError
+    await h.dispose()
+  }
+})
+
+test('a live allowInheritance change rebuilds every live Agent without duplicates', async () => {
+  const h = await createHarness({ config: false, agents: 2 })
+  const scopes = h.agents.map((agent) => scopeOf(agent.ctx))
+  const schema = (scope) => h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+  const definitions = (scope) =>
+    h.ctx.tools.definitions(scope).filter((tool) => tool.name === 'subagent' || tool.name === 'list_subagent_models')
+  const live = { value: true, get() { return this.value } }
+  try {
+    install(h.ctx, {
+      allowInheritance: live,
+      normal: { provider: PROVIDER, model: 'child-model' },
+      high: { provider: PROVIDER, model: 'high-model' },
+    })
+    await settle()
+    {
+      assert.deepEqual(scopes.map((scope) => schema(scope).parameters.properties.effort.enum), [
+        ['normal', 'high', 'inherit'],
+        ['normal', 'high', 'inherit'],
+      ])
+      const masksBefore = scopes.map((scope) => h.ctx.tools.get('subagent', scope))
+
+      // A tier-only update is ignored for rebuilding.
+      h.ctx.emit('loader/volatile-update', [['high']])
+      await settle()
+      assert.deepEqual(
+        scopes.map((scope) => h.ctx.tools.get('subagent', scope) === masksBefore[scopes.indexOf(scope)]),
+        [true, true],
+      )
+
+      // The switch rebuilds both live Agents from the next step.
+      live.value = false
+      h.ctx.emit('loader/volatile-update', [['allowInheritance']])
+      await settle()
+      for (const scope of scopes) {
+        assert.deepEqual(schema(scope).parameters.properties.effort.enum, ['normal', 'high'])
+        assert.doesNotMatch(schema(scope).description, /inherit/)
+        assert.equal(definitions(scope).filter((tool) => tool.name === 'subagent').length, 1)
+        assert.equal(definitions(scope).filter((tool) => tool.name === 'list_subagent_models').length, 1)
+        assert.match(
+          h.ctx.tools.get('list_subagent_models', scope).description,
+          /^Inspect the `effort` values accepted by `subagent` without changing the current Agent\./,
+        )
+      }
+      const off = await h.delegate({ description: 'off', prompt: 'do it', effort: 'inherit' })
+      assert.equal(off.isError, true)
+      assert.match(off.error.message, /must be one of \["normal","high"\]/)
+
+      live.value = true
+      h.ctx.emit('loader/volatile-update', [['allowInheritance']])
+      await settle()
+      for (const scope of scopes) {
+        assert.deepEqual(schema(scope).parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
+        assert.equal(definitions(scope).filter((tool) => tool.name === 'subagent').length, 1)
+        assert.equal(definitions(scope).filter((tool) => tool.name === 'list_subagent_models').length, 1)
+      }
+    }
+  } finally {
+    await h.dispose()
+  }
+})
+
+test('a live allowInheritance change leaves already-created children untouched', async () => {
+  const h = await createHarness({
+    config: false,
+    policy: [{ provider: PROVIDER, model: 'high-model' }],
+  })
+  const live = { value: true, get() { return this.value } }
+  try {
+    install(h.ctx, {
+      allowInheritance: live,
+      high: { provider: PROVIDER, model: 'high-model' },
+    })
+    await settle()
+    {
+      const result = await h.delegate({ description: 'high', prompt: 'do it', effort: 'high' })
+      assert.equal(result.isError, false)
+      const child = await h.child(result.value.name)
+      assert.equal(child.model, 'high-model')
+      live.value = false
+      h.ctx.emit('loader/volatile-update', [['allowInheritance']])
+      await settle()
+      assert.equal((await h.child(result.value.name)).model, 'high-model')
+    }
+  } finally {
     await h.dispose()
   }
 })
@@ -529,9 +617,9 @@ test('an unreviewed native shape is reported once per signature and self-heals',
       await settle()
       assert.deepEqual(
         h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent').parameters.properties.effort.enum,
-        ['normal', 'high'],
+        ['normal', 'high', 'inherit'],
       )
-      const result = await h.delegate({ description: 'healed', prompt: 'do it' })
+      const result = await h.delegate({ description: 'healed', prompt: 'do it', effort: 'inherit' })
       assert.equal(result.isError, false)
       assert.ok(h.liveAgents() >= 2)
     } finally {

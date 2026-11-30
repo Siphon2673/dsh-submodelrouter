@@ -1,11 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Config, readTier, tierStatus } from '../../lib/config.js'
+import { Config, readAllowInheritance, readTier, tierStatus } from '../../lib/config.js'
 
-test('both tiers are optional and default to no value', () => {
+test('both tiers are optional, and inheritance defaults to allowed', () => {
   const value = Config({})
+  assert.equal(value.allowInheritance.get(), true)
   assert.equal(value.normal.get(), undefined)
   assert.equal(value.high.get(), undefined)
+})
+
+test('allowInheritance resolves plain values, live references, and absence', () => {
+  assert.equal(readAllowInheritance(undefined), true)
+  assert.equal(readAllowInheritance({}), true)
+  assert.equal(readAllowInheritance({ allowInheritance: true }), true)
+  assert.equal(readAllowInheritance({ allowInheritance: false }), false)
+  assert.equal(readAllowInheritance({ allowInheritance: { get: () => false } }), false)
+  assert.equal(readAllowInheritance(Config({})), true)
+  assert.equal(readAllowInheritance(Config({ allowInheritance: false })), false)
 })
 
 test('a complete tier resolves through its live reference', () => {

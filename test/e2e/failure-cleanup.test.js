@@ -1,21 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import net from 'node:net'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { createDisposableRun, initializeProfile, startWeb, stopProcess } from '../helpers/e2e.js'
+import { createDisposableRun, freePort, initializeProfile, startWeb, stopProcess } from '../helpers/e2e.js'
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
 const enabled = process.env.DSH_E2E === '1'
-
-/** Allocate one free loopback port. */
-async function freePort() {
-  const server = net.createServer()
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const { port } = server.address()
-  await new Promise((resolve) => server.close(resolve))
-  return port
-}
 
 test(
   'a failing end-to-end scenario stops the managed Web job and removes its root',

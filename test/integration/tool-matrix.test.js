@@ -4,6 +4,7 @@ import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { assembleContextFor } from '@deepseek-ai/dsh-agent'
 import { createHarness, contentText, MISSING_PROVIDER, PROVIDER } from '../helpers/harness.js'
+import { descriptionSuffix, DISCOVERY_DESCRIPTION } from '../../lib/definitions.js'
 import { install } from '../../lib/host.js'
 
 /** A minimal foreign or fork delegation definition. */
@@ -29,53 +30,86 @@ function fakeDelegation(name, extra = {}) {
   })
 }
 
-test('mask exposes only effort and tier semantics', async () => {
-  const h = await createHarness({ config: { high: { provider: PROVIDER, model: 'high-model' } } })
+test('mask exposes a required effort and mode-dependent semantics', async () => {
+  const on = await createHarness({ config: {} })
   try {
-    const scope = scopeOf(h.agent.ctx)
-    const schema = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+    const scope = scopeOf(on.agent.ctx)
+    const schema = on.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
     assert.deepEqual(Object.keys(schema.parameters.properties), ['cwd', 'description', 'name', 'prompt', 'effort'])
-    assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high'])
-    assert.match(schema.description, /`normal` for routine, checkable, or cheap-to-redo work/)
-    assert.match(schema.description, /`high` for work whose result is directly trusted/)
-    assert.match(schema.description, /Omit `effort` to inherit the parent route/)
-    assert.match(schema.description, /warns and starts the child with parent inheritance/)
-    assert.doesNotMatch(schema.description, /Omit `provider`, `model`, and `reasoning_effort`/)
+    assert.deepEqual(schema.parameters.required, ['description', 'prompt', 'effort'])
+    assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
+    assert.ok(schema.parameters.properties.effort.description.startsWith('Required.'))
+    assert.ok(schema.description.endsWith(descriptionSuffix(true)))
     assert.doesNotMatch(schema.description, /`provider`|`model`|`reasoning_effort`/)
+    assert.doesNotMatch(schema.description, /Parent fallback|warns and starts|unconfigured|unauthorized/i)
     assert.doesNotMatch(schema.description, /shallow/i)
-    const discovery = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'list_subagent_models')
+    const discovery = on.ctx.tools.schemas(scope).find((tool) => tool.name === 'list_subagent_models')
+    assert.equal(discovery.description, DISCOVERY_DESCRIPTION)
     assert.deepEqual(Object.keys(discovery.parameters.properties), [])
+    const discovered = await on.call('list_subagent_models', {})
+    assert.equal(discovered.isError, false)
+    assert.match(contentText(discovered), /- inherit:/)
+    assert.doesNotMatch(contentText(discovered), /Omit `effort`|omission/)
   } finally {
-    await h.dispose()
+    await on.dispose()
+  }
+
+  const off = await createHarness({ config: { allowInheritance: false } })
+  try {
+    const scope = scopeOf(off.agent.ctx)
+    const schema = off.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+    assert.deepEqual(schema.parameters.required, ['description', 'prompt', 'effort'])
+    assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high'])
+    assert.ok(schema.description.endsWith(descriptionSuffix(false)))
+    assert.doesNotMatch(schema.description, /inherit/)
+    assert.doesNotMatch(schema.description, /`provider`|`model`|`reasoning_effort`/)
+    const discovered = await off.call('list_subagent_models', {})
+    assert.equal(discovered.isError, false)
+    assert.doesNotMatch(contentText(discovered), /- inherit:/)
+    assert.match(contentText(discovered), /Parent route inheritance is disabled/)
+  } finally {
+    await off.dispose()
   }
 })
 
-test('omitted effort inherits the parent route when both tiers are unconfigured', async () => {
-  const h = await createHarness({ config: {} })
+test('a missing effort fails before a child starts with the mode-specific error', async () => {
+  const on = await createHarness({ config: {} })
   try {
-    const result = await h.delegate({ description: 'routine', prompt: 'do it' })
+    const result = await on.delegate({ description: 'missing', prompt: 'do it' })
+    assert.equal(result.isError, true)
+    assert.equal(result.error.info?.code, 'INVALID_ARGS')
+    assert.equal(result.error.message, 'invalid arguments: `effort` is required; choose `normal`, `high`, or `inherit`')
+    assert.equal(on.liveAgents(), 1)
+  } finally {
+    await on.dispose()
+  }
+
+  const off = await createHarness({ config: { allowInheritance: false } })
+  try {
+    const result = await off.delegate({ description: 'missing', prompt: 'do it' })
+    assert.equal(result.isError, true)
+    assert.equal(result.error.info?.code, 'INVALID_ARGS')
+    assert.equal(result.error.message, 'invalid arguments: `effort` is required; choose `normal` or `high`')
+    assert.equal(off.liveAgents(), 1)
+  } finally {
+    await off.dispose()
+  }
+})
+
+test('explicit inherit starts a child on the parent route and renders the marker without a warning', async () => {
+  const h = await createHarness({
+    config: { normal: { provider: PROVIDER, model: 'child-model' } },
+    policy: [{ provider: PROVIDER, model: 'child-model' }],
+  })
+  try {
+    const result = await h.delegate({ description: 'inherit', prompt: 'do it', effort: 'inherit' })
     assert.equal(result.isError, false)
-    assert.deepEqual(result.value, { kind: 'activation', name: result.value.name })
-    assert.equal(contentText(result), `started subagent ${result.value.name}`)
+    assert.equal(contentText(result), `started subagent ${result.value.name} (effort: inherit)`)
+    assert.doesNotMatch(contentText(result), /Warning/)
     const child = await h.child(result.value.name)
     assert.equal(child.provider, PROVIDER)
     assert.equal(child.model, 'parent-model')
-    assert.equal(child.reasoningEffort, undefined)
     assert.equal(h.liveAgents(), 2)
-  } finally {
-    await h.dispose()
-  }
-})
-
-test('omitted effort inherits the parent route when one tier is configured', async () => {
-  const h = await createHarness({ config: { normal: { provider: PROVIDER, model: 'child-model' } } })
-  try {
-    const result = await h.delegate({ description: 'routine', prompt: 'do it' })
-    assert.equal(result.isError, false)
-    assert.equal(contentText(result), `started subagent ${result.value.name}`)
-    const child = await h.child(result.value.name)
-    assert.equal(child.provider, PROVIDER)
-    assert.equal(child.model, 'parent-model')
   } finally {
     await h.dispose()
   }
@@ -134,14 +168,26 @@ test('both tiers may share one route with different efforts', async () => {
 })
 
 test('invalid enum values fail before execution and create no child', async () => {
-  const h = await createHarness({ config: { high: { provider: PROVIDER, model: 'high-model' } } })
+  const on = await createHarness({ config: { high: { provider: PROVIDER, model: 'high-model' } } })
   try {
-    const result = await h.delegate({ description: 'bad', prompt: 'do it', effort: 'medium' })
+    const result = await on.delegate({ description: 'bad', prompt: 'do it', effort: 'medium' })
     assert.equal(result.isError, true)
     assert.equal(result.error.info?.code, 'INVALID_ARGS')
-    assert.equal(h.liveAgents(), 1)
+    assert.match(result.error.message, /must be one of \["normal","high","inherit"\]/)
+    assert.equal(on.liveAgents(), 1)
   } finally {
-    await h.dispose()
+    await on.dispose()
+  }
+
+  const off = await createHarness({ config: { allowInheritance: false } })
+  try {
+    const result = await off.delegate({ description: 'bad', prompt: 'do it', effort: 'inherit' })
+    assert.equal(result.isError, true)
+    assert.equal(result.error.info?.code, 'INVALID_ARGS')
+    assert.match(result.error.message, /must be one of \["normal","high"\]/)
+    assert.equal(off.liveAgents(), 1)
+  } finally {
+    await off.dispose()
   }
 })
 
@@ -155,7 +201,7 @@ test('an unauthorized configured route warns and creates one parent-route child'
     assert.equal(result.isError, false)
     const text = contentText(result)
     assert.match(text, /Warning: effort tier "high" could not be used because its route is not authorized for this Session/)
-    assert.match(text, new RegExp(`${result.value.name} started with parent inheritance instead`))
+    assert.match(text, new RegExp(`${result.value.name} started on the parent route instead`))
     const child = await h.child(result.value.name)
     assert.equal(child.provider, PROVIDER)
     assert.equal(child.model, 'parent-model')
@@ -188,6 +234,27 @@ test('an unsupported reasoning effort warns and creates one parent-route child',
     assert.match(contentText(result), /its reasoning effort is not supported by the model/)
     assert.equal((await h.child(result.value.name)).model, 'parent-model')
     assert.equal(h.liveAgents(), 2)
+  } finally {
+    await h.dispose()
+  }
+})
+
+test('OFF mode still warns and creates one parent-route child for unsupported reasoning effort', async () => {
+  const h = await createHarness({
+    config: {
+      allowInheritance: false,
+      high: { provider: PROVIDER, model: 'child-model', reasoningEffort: 'ultra' },
+    },
+    policy: [{ provider: PROVIDER, model: 'child-model' }],
+  })
+  try {
+    const before = h.liveAgents()
+    const result = await h.delegate({ description: 'high', prompt: 'do it', effort: 'high' })
+    assert.equal(result.isError, false)
+    assert.match(contentText(result), /its reasoning effort is not supported by the model/)
+    assert.match(contentText(result), /started on the parent route instead\.$/)
+    assert.equal((await h.child(result.value.name)).model, 'parent-model')
+    assert.equal(h.liveAgents() - before, 1)
   } finally {
     await h.dispose()
   }
@@ -267,14 +334,14 @@ test('a fallback result matches the pinned fixture', async () => {
     assert.deepEqual(Object.keys(fallback.value).sort(), ['kind', 'name'])
     assert.equal(
       contentText(fallback),
-      `started subagent ${fallback.value.name}\n\nWarning: effort tier "high" could not be used because its route is not authorized for this Session; subagent ${fallback.value.name} started with parent inheritance instead.`,
+      `started subagent ${fallback.value.name}\n\nWarning: effort tier "high" could not be used because its route is not authorized for this Session; subagent ${fallback.value.name} started on the parent route instead.`,
     )
   } finally {
     await h.dispose()
   }
 })
 
-test('discovery reports tier-only status and never returns raw routes', async () => {
+test('discovery reports tier-only status, the selection rule, and follows the mode', async () => {
   const h = await createHarness({
     config: {
       normal: { provider: PROVIDER, model: 'normal-model' },
@@ -287,12 +354,25 @@ test('discovery reports tier-only status and never returns raw routes', async ()
     const text = contentText(result)
     assert.match(text, /normal: .*Status: configured/)
     assert.match(text, /high: .*Status: configured/)
+    assert.match(text, /- inherit:/)
+    assert.match(text, /`effort` is required; a call without it is rejected before a child starts/)
     assert.doesNotMatch(text, /normal-model|high-model/)
     assert.doesNotMatch(text, /is authorized/i)
     assert.doesNotMatch(text, /authorized:\s*(yes|true)/i)
+    assert.doesNotMatch(text, /Omit `effort`|omission/)
     assert.match(text, /never adds Subagent authorization/)
   } finally {
     await h.dispose()
+  }
+
+  const off = await createHarness({ config: { allowInheritance: false } })
+  try {
+    const result = await off.call('list_subagent_models', {})
+    const text = contentText(result)
+    assert.doesNotMatch(text, /- inherit:/)
+    assert.match(text, /Parent route inheritance is disabled/)
+  } finally {
+    await off.dispose()
   }
 })
 
@@ -317,7 +397,7 @@ test('prompt guidance and depth are restored without an extra routing nudge', as
       globalFork()
     }
 
-    const result = await h.delegate({ description: 'depth', prompt: 'do it' })
+    const result = await h.delegate({ description: 'depth', prompt: 'do it', effort: 'inherit' })
     assert.equal(result.isError, false)
     const child = (await h.child(result.value.name)).agent
     const childAssembly = await h.ctx.systemPrompt.assemble(assembleContextFor(child))
@@ -351,11 +431,13 @@ test('fork definitions are untouched by the mask', async () => {
 })
 
 test('a controlled provider startup error is rethrown without Parent fallback', async () => {
+  let startCalls = 0
   const failing = {
     name: 'failing',
     capabilities: { agentOptions: true, agentPreset: false, outputSchema: false, depthLimit: true },
     inheritsParentContext: false,
     async start() {
+      startCalls += 1
       throw new Error('controlled provider startup failure')
     },
   }
@@ -369,7 +451,8 @@ test('a controlled provider startup error is rethrown without Parent fallback', 
     const result = await h.delegate({ description: 'high', prompt: 'do it', effort: 'high' })
     assert.equal(result.isError, true)
     assert.match(result.error.message, /controlled provider startup failure/)
-    assert.doesNotMatch(contentText(result), /parent inheritance/)
+    assert.doesNotMatch(contentText(result), /started on the parent route/)
+    assert.equal(startCalls, 1, 'a fallback would start the provider a second time')
     assert.equal(h.liveAgents(), 1)
   } finally {
     await h.dispose()
@@ -540,6 +623,144 @@ test('a capacity rejection is rethrown without Parent fallback', async () => {
     await child.whenIdle()
   } finally {
     h.adapter.release()
+    await h.dispose()
+  }
+})
+
+test('OFF mode still warns and creates one parent-route child for an unconfigured tier', async () => {
+  const h = await createHarness({
+    config: { allowInheritance: false, high: { provider: PROVIDER, model: 'high-model' } },
+    policy: [{ provider: PROVIDER, model: 'high-model' }],
+  })
+  try {
+    const before = h.liveAgents()
+    const result = await h.delegate({ description: 'normal', prompt: 'do it', effort: 'normal' })
+    assert.equal(result.isError, false)
+    assert.match(contentText(result), /the selected tier is not configured/)
+    assert.match(contentText(result), /started on the parent route instead\.$/)
+    assert.equal((await h.child(result.value.name)).model, 'parent-model')
+    assert.equal(h.liveAgents() - before, 1)
+  } finally {
+    await h.dispose()
+  }
+})
+
+test('OFF mode still warns and creates one parent-route child for a configured but unauthorized route', async () => {
+  const h = await createHarness({
+    config: { allowInheritance: false, high: { provider: PROVIDER, model: 'high-model' } },
+    policy: [{ provider: PROVIDER, model: 'child-model' }],
+  })
+  try {
+    const before = h.liveAgents()
+    const result = await h.delegate({ description: 'high', prompt: 'do it', effort: 'high' })
+    assert.equal(result.isError, false)
+    assert.match(contentText(result), /not authorized for this Session/)
+    assert.equal((await h.child(result.value.name)).model, 'parent-model')
+    assert.equal(h.liveAgents() - before, 1)
+  } finally {
+    await h.dispose()
+  }
+})
+
+test('an output/render failure after execute is rethrown without Parent fallback', async () => {
+  const h = await createHarness({
+    config: { high: { provider: PROVIDER, model: 'high-model' } },
+    policy: [{ provider: PROVIDER, model: 'high-model' }],
+  })
+  const native = h.native('subagent')
+  const originalRender = native.output.render
+  const originalExecute = native.execute
+  let executeCalls = 0
+  try {
+    native.output.render = () => {
+      throw new Error('controlled render failure')
+    }
+    native.execute = async (args, exec) => {
+      executeCalls += 1
+      return await originalExecute.call(native, args, exec)
+    }
+    const fiber = await h.mountRouter({ high: { provider: PROVIDER, model: 'high-model' } })
+    try {
+      const before = h.liveAgents()
+      const result = await h.delegate({ description: 'render', prompt: 'do it', effort: 'high' })
+      assert.equal(result.isError, true)
+      assert.match(result.error.message, /controlled render failure/)
+      assert.equal(executeCalls, 1, 'a fallback would call the native execution a second time')
+      assert.doesNotMatch(contentText(result), /Warning:|parent route/)
+      assert.equal(h.liveAgents() - before, 1, 'the selected execution still created exactly one child')
+    } finally {
+      await fiber.dispose()
+    }
+  } finally {
+    native.output.render = originalRender
+    native.execute = originalExecute
+    await h.dispose()
+  }
+})
+
+test('a test-only same-structure external-provider row is adapted with the documented limitation', async () => {
+  const h = await createHarness({ config: false })
+  const calls = []
+  try {
+    await h.toolSubagentFiber.dispose()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    const external = {
+      name: 'subagent',
+      description:
+        'Delegate a self-contained task to an external-provider subagent. The subagent returns its result. Omit `provider`, `model`, and `reasoning_effort` to use child defaults.',
+      parameters: {
+        type: 'object',
+        properties: {
+          description: { type: 'string' },
+          prompt: { type: 'string' },
+          provider: { type: 'string' },
+          model: { type: 'string' },
+          reasoning_effort: { type: 'string' },
+        },
+        required: ['description', 'prompt'],
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            kind: { type: 'string', const: 'activation' },
+            name: { type: 'string' },
+          },
+        },
+        render: (_args, value) => [{ type: 'text', text: `external started ${value.name}` }],
+      },
+      async execute(args) {
+        calls.push(args)
+        return { kind: 'activation', name: 'external-child' }
+      },
+    }
+    const disposeExternal = h.ctx.tools.register(external)
+    const fiber = await h.mountRouter({
+      normal: { provider: PROVIDER, model: 'child-model' },
+      high: { provider: PROVIDER, model: 'high-model' },
+    })
+    try {
+      const scope = scopeOf(h.agent.ctx)
+      const schema = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+      assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
+      assert.equal(schema.parameters.properties.provider, undefined)
+      assert.deepEqual(
+        Object.keys(schema.parameters.properties),
+        ['description', 'prompt', 'effort'],
+      )
+      assert.match(schema.description, /only when the child must work at your capability/)
+      const result = await h.delegate({ description: 'external', prompt: 'do it', effort: 'normal' })
+      assert.equal(result.isError, false)
+      assert.equal(contentText(result), 'external started external-child (effort: normal)')
+      assert.deepEqual(calls, [
+        { description: 'external', prompt: 'do it', provider: PROVIDER, model: 'child-model' },
+      ])
+    } finally {
+      await fiber.dispose()
+      disposeExternal()
+    }
+  } finally {
     await h.dispose()
   }
 })

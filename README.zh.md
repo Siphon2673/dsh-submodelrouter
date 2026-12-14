@@ -18,9 +18,9 @@ reasoning effort；由你配置每一档使用哪条路由。
   描述中都不出现 `inherit`。
 - `normal` 用于常规、可检查或容易重做的工作；`high` 用于结果会被直接信任或错误代价
   高昂的工作。它表达“花多少能力”，不是任务类型或难度分数。
-- `inherit` 是显式选择，不是第三个档位。它让子代理使用父路由，不产生警告，不检查
-  Native allowlist，且仅在允许父路由继承时可用；只有子代理必须与主 agent 同能力时
-  才应选择它。
+- `inherit` 是显式选择，不是第三个档位。它让子代理从父路由启动（Host 配置了默认
+  子路由时除外），不产生警告，不检查 Native allowlist，且仅在允许父路由继承时可用；
+  只有子代理必须与主 agent 同能力时才应选择它。
 - 遮罩后的描述保留原生委派前言中不涉及被移除路由字段的句子，再追加当前模式对应的
   必填 effort 说明；描述不解释 Parent fallback。
 - `list_subagent_models` 被替换为只含档位信息的发现工具：档位含义、是否已配置、
@@ -122,7 +122,8 @@ profile 中，重装同一 row id 可恢复；插件不会删除配置或 Sessio
   `defaultModel` 时，不带路由字段的调用也会改用该默认路由，因此 `inherit` 与
   Parent fallback 会从该路由启动。该限制记录为
   [ADR-0002](docs/adr/0002-required-effort-explicit-inherit.md) 的修订。标准 preset
-  两者都没有；自定义 profile 覆盖不在 v1 保证内，回退文案只描述标准 preset。
+  两者都没有；自定义 profile 覆盖不在 v1 保证内。Host 提供默认路由时，回退警告会
+  指出该路由；但插件看不到优先于它的 provider 或工具路由默认值。
 - reasoning effort 是原生模型能力，不是档位。编辑器只列出所选模型声明的 efforts，
   “模型默认”对应不存储该字段；切换路由会重置 effort。
 
@@ -178,7 +179,9 @@ DSH_E2E=1 npm test
 它会在 `.scratch/e2e-runs` 下创建一次性 `DSH_HOME` 和 Web profile，只把脱敏证据
 留在 `.scratch/submodelrouter/e2e-evidence`，并在成功或失败后删除临时根目录。其中一个
 套件通过真实 Configure 页面保存继承开关，并在两个 live Agent 上观察下一步的 schema、
-discovery 与工具行为；另一个覆盖安装、Configure、停用/启用、卸载和 Session 恢复。
+discovery 与工具行为；另一个覆盖安装、Configure、停用/启用、卸载和 Session 恢复；
+第三个在 linked profile 中触发未授权档位，验证一次父路由 Parent fallback。每份
+evidence 都记录校验过的 `dsh` 版本。
 
 测试使用真实 DSH 工具运行时、脚本化 LLM adapter、生产 AgentLoop 和真实 Session。
 端到端套件会创建一次性 `DSH_HOME` 和 Web profile，安装 bundle，走真实 Configure 页面

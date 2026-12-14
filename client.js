@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
       authEnableHint:
         'Enable Model selection under Plugins → Subagent and add at least one route. Only currently authorized routes are offered here.',
       authSessionHint:
-        'Authorization is read at each delegation. A change applies to the next call in every Session, including existing ones; a route it does not authorize falls back to the parent route with a warning.',
+        'Authorization is read at each delegation. A change applies to the next call in every Session, including existing ones; a route it does not authorize falls back to the parent or configured default route with a warning.',
       authPathLabel: 'Native settings',
       authPath: NATIVE_PATH,
       normalTitle: 'Normal',
@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
       effortDefault: 'Model default',
       inheritanceTitle: 'Allow parent route inheritance',
       inheritanceHint:
-        'When off, effort accepts only normal and high; the model cannot choose inherit. An unconfigured or unauthorized tier still falls back to the parent route with a warning.',
+        "When off, effort accepts only normal and high; the model cannot choose inherit. An unconfigured or unauthorized tier still falls back to the parent or Host's default child route with a warning.",
       notConfigured: 'Not configured',
       notAllowed: 'not currently allowed',
       unavailable: 'currently unavailable',
@@ -75,7 +75,7 @@ window.__ModuleLoader__.load({
       authEmpty: 'Subagent 模型授权没有可用路由。',
       authEnableHint: '请在 Plugins → Subagent 中启用 Model selection 并添加至少一条路由。此处只提供当前已授权的路由。',
       authSessionHint:
-        '授权在每次委派时读取。修改后对每个 Session（包括已存在的 Session）的下一次调用生效；未授权的路由会带警告回退到父路由。',
+        '授权在每次委派时读取。修改后对每个 Session（包括已存在的 Session）的下一次调用生效；未授权的路由会带警告回退到父路由或已配置的默认路由。',
       authPathLabel: '原生设置',
       authPath: NATIVE_PATH,
       normalTitle: 'Normal',
@@ -88,7 +88,7 @@ window.__ModuleLoader__.load({
       effortDefault: '模型默认',
       inheritanceTitle: '允许继承父路由',
       inheritanceHint:
-        '关闭后，effort 只接受 normal 和 high，模型不能选择 inherit；未配置或未授权的档位仍会带警告回退到父路由。',
+        '关闭后，effort 只接受 normal 和 high，模型不能选择 inherit；未配置或未授权的档位仍会带警告回退到父路由或 Host 默认子路由。',
       notConfigured: '未配置',
       notAllowed: '当前未授权',
       unavailable: '当前不可用',

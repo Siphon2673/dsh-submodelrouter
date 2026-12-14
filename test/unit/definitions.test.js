@@ -25,6 +25,9 @@ import {
 } from '../../lib/definitions.js'
 import { ROUTE_FIELDS } from '../helpers/contract.js'
 
+/** The mask's default-route reader when the Host has no native default route. */
+const noDefaultRoute = () => false
+
 /** Copy captured from DSH `0.2.2-rc.1`. */
 const RC1_DESCRIPTION =
   "Delegate a self-contained task to a subagent. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its id. The runtime notifies you when it finishes. The child reports results with `send_message`; use `send_message` to steer it while running or continue its conversation after it finishes. Supply `provider` and `model` together. Omitted values use child defaults, falling back to compatible parent values. When the effective route changes, an omitted `reasoning_effort` uses the model's default."
@@ -35,7 +38,7 @@ const RC5_DESCRIPTION =
 
 /** Exact ON-mode description suffix. */
 const ON_SUFFIX =
-  "`effort` is required and selects how much capability to spend on this delegation: `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive; `inherit` starts the child on the parent route, only when the child must work at your capability."
+  "`effort` is required and selects how much capability to spend on this delegation: `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive; `inherit` starts the child from the parent route unless the Host configures a default child route, only when the child must work at your capability."
 
 /** Exact OFF-mode description suffix. */
 const OFF_SUFFIX =
@@ -132,7 +135,7 @@ test('mask parameters drop raw routes and add required effort in both modes', ()
 /** The exact `effort` parameter descriptions for one mode. */
 function effortParameterDescription(allowInheritance) {
   return allowInheritance
-    ? "Required. `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive; `inherit` starts the child on the parent route, only when it must work at your capability."
+    ? "Required. `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive; `inherit` starts the child from the parent route unless the Host configures a default child route, only when it must work at your capability."
     : "Required. `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive."
 }
 
@@ -358,7 +361,7 @@ test('route-field detection matches names, not unrelated prose', () => {
 test('a missing effort fails before the native call with the mode-specific message', async () => {
   for (const allowInheritance of [true, false]) {
     const { definition, calls } = nativeDefinition()
-    const mask = createMaskDefinition(definition, () => ({}), allowInheritance)
+    const mask = createMaskDefinition(definition, () => ({}), allowInheritance, noDefaultRoute)
     await assert.rejects(mask.execute({ description: 'd', prompt: 'p' }, execution()), (error) => {
       assert.equal(
         error.message,
@@ -375,7 +378,7 @@ test('a missing effort fails before the native call with the mode-specific messa
 test('invalid enum values keep the runtime enum-list message', async () => {
   for (const allowInheritance of [true, false]) {
     const { definition, calls } = nativeDefinition()
-    const mask = createMaskDefinition(definition, () => ({}), allowInheritance)
+    const mask = createMaskDefinition(definition, () => ({}), allowInheritance, noDefaultRoute)
     await assert.rejects(
       mask.execute({ description: 'd', prompt: 'p', effort: 'medium' }, execution()),
       /invalid arguments: "effort" must be one of/,
@@ -386,7 +389,7 @@ test('invalid enum values keep the runtime enum-list message', async () => {
 
 test('explicit inherit calls the native tool with no route fields and renders the marker', async () => {
   const { definition, calls } = nativeDefinition({ identity: 'name', childIdentity: 'reviewer' })
-  const mask = createMaskDefinition(definition, () => ({}), true)
+  const mask = createMaskDefinition(definition, () => ({}), true, noDefaultRoute)
   const exec = execution()
   const value = await mask.execute({ description: 'd', prompt: 'p', effort: 'inherit' }, exec)
   assert.deepEqual(calls, [{ description: 'd', prompt: 'p' }])
@@ -407,6 +410,7 @@ test('explicit tier translates to native fields and renders the tier', async () 
       high: { provider: 'p', model: 'high-model', reasoningEffort: 'high' },
     }),
     true,
+    noDefaultRoute,
   )
   const exec = execution()
   const value = await mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, exec)
@@ -423,7 +427,7 @@ test('explicit tier translates to native fields and renders the tier', async () 
 
 test('an unconfigured tier makes exactly one parent call and names the rc.5 child', async () => {
   const { definition, calls } = nativeDefinition({ identity: 'name', childIdentity: 'reviewer' })
-  const mask = createMaskDefinition(definition, () => ({}), true)
+  const mask = createMaskDefinition(definition, () => ({}), true, noDefaultRoute)
   const exec = execution()
   await mask.execute({ description: 'd', prompt: 'p', effort: 'normal' }, exec)
   assert.deepEqual(calls, [{ description: 'd', prompt: 'p' }])
@@ -434,7 +438,7 @@ test('an unconfigured tier makes exactly one parent call and names the rc.5 chil
 
 test('unknown child identity still routes and uses generic fallback wording', async () => {
   const { definition, calls } = nativeDefinition({ identity: 'childRef', childIdentity: 'opaque' })
-  const mask = createMaskDefinition(definition, () => ({}), true)
+  const mask = createMaskDefinition(definition, () => ({}), true, noDefaultRoute)
   const exec = execution()
   await mask.execute({ description: 'd', prompt: 'p', effort: 'normal' }, exec)
   assert.deepEqual(calls, [{ description: 'd', prompt: 'p' }])
@@ -445,7 +449,7 @@ test('unknown child identity still routes and uses generic fallback wording', as
 
 test('incomplete tier configuration also makes exactly one parent call', async () => {
   const { definition, calls } = nativeDefinition()
-  const mask = createMaskDefinition(definition, () => ({ normal: { provider: 'p' } }), true)
+  const mask = createMaskDefinition(definition, () => ({ normal: { provider: 'p' } }), true, noDefaultRoute)
   await mask.execute({ description: 'd', prompt: 'p', effort: 'normal' }, execution())
   assert.deepEqual(calls, [{ description: 'd', prompt: 'p' }])
 })
@@ -459,7 +463,7 @@ test('a recognized selected-call failure makes exactly one parent call', async (
     }
     return { kind: 'activation', name: 'fallback-child' }
   }
-  const mask = createMaskDefinition(definition, () => ({ normal: { provider: 'p', model: 'm' } }), true)
+  const mask = createMaskDefinition(definition, () => ({ normal: { provider: 'p', model: 'm' } }), true, noDefaultRoute)
   const exec = execution()
   await mask.execute({ description: 'd', prompt: 'p', effort: 'normal' }, exec)
   assert.equal(calls.length, 2)
@@ -482,7 +486,7 @@ test('a fallback warning names the native default route when one is configured',
     definition,
     () => ({ high: { provider: 'p', model: 'm' } }),
     true,
-    () => ({ provider: 'p', model: 'default-model' }),
+    () => true,
   )
   const exec = execution()
   await mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, exec)
@@ -506,7 +510,7 @@ test('unrecognized failures are rethrown without fallback', async () => {
       calls.push(args)
       throw failure
     }
-    const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }), true)
+    const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }), true, noDefaultRoute)
     await assert.rejects(mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution()), (error) => error === failure)
     assert.equal(calls.length, 1, failure.message)
   }
@@ -520,7 +524,7 @@ test('cancellation wins over a recognized failure', async () => {
     controller.abort()
     throw new LlmError('missing', 'NO_ADAPTER')
   }
-  const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }), true)
+  const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }), true, noDefaultRoute)
   await assert.rejects(mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution(controller.signal)))
   assert.equal(calls.length, 1)
 })
@@ -532,7 +536,7 @@ test('fallback failure propagates without another attempt', async () => {
     if (args.provider !== undefined) throw new LlmError('missing', 'NO_ADAPTER')
     throw new Error('fallback failed')
   }
-  const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }), true)
+  const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }), true, noDefaultRoute)
   await assert.rejects(mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution()), /fallback failed/)
   assert.equal(calls.length, 2)
 })
@@ -540,7 +544,7 @@ test('fallback failure propagates without another attempt', async () => {
 test('live tier configuration changes affect the next delegation only', async () => {
   const { definition, calls } = nativeDefinition()
   let config = { high: { provider: 'p', model: 'first' } }
-  const mask = createMaskDefinition(definition, () => config, true)
+  const mask = createMaskDefinition(definition, () => config, true, noDefaultRoute)
   await mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution())
   config = { high: { provider: 'p', model: 'second' } }
   await mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution())
@@ -549,7 +553,7 @@ test('live tier configuration changes affect the next delegation only', async ()
 
 test('a failed execution appends no content', async () => {
   const { definition } = nativeDefinition()
-  const mask = createMaskDefinition(definition, () => ({}), true)
+  const mask = createMaskDefinition(definition, () => ({}), true, noDefaultRoute)
   const exec = execution()
   await mask.execute({ description: 'd', prompt: 'p', effort: 'normal' }, exec)
   assert.equal(mask.finalizeContent(exec, { isError: true, content: [{ type: 'text', text: 'Error' }] }), undefined)
@@ -564,8 +568,8 @@ test('discovery ON reports the inherit entry and tier status without routes', ()
       'Effort tiers for `subagent`:',
       '- normal: routine, checkable, or cheap-to-redo work. Status: configured.',
       '- high: work whose result is directly trusted or whose errors are expensive. Status: not configured.',
-      '- inherit: starts the child on the parent route, only when it must work at your capability. Not an effort tier; not subject to the native allowlist.',
-      '`effort` is required; a call without it is rejected before a child starts. Selecting a configured tier uses its route; an unconfigured or unauthorized tier warns and starts the child on the parent route instead.',
+      '- inherit: starts the child from the parent route unless the Host configures a default child route, only when it must work at your capability. Not an effort tier; not subject to the native allowlist.',
+      '`effort` is required; a call without it is rejected before a child starts. Selecting a configured tier uses its route; an unconfigured or unauthorized tier warns and starts the child on the fallback route (the parent route, or the Host default route when configured) instead.',
       "Tier selection never adds Subagent authorization. Configure both tiers on this plugin's Configure page under Plugins; the native authorization setting is read at each delegation, so a change applies to the next call in every Session.",
     ].join('\n'),
   )
@@ -581,7 +585,7 @@ test('discovery OFF drops the inherit entry and states that inheritance is disab
       'Effort tiers for `subagent`:',
       '- normal: routine, checkable, or cheap-to-redo work. Status: not configured.',
       '- high: work whose result is directly trusted or whose errors are expensive. Status: not configured.',
-      '`effort` is required; a call without it is rejected before a child starts. Parent route inheritance is disabled by this plugin\'s setting, so only `normal` and `high` are accepted. Selecting a configured tier uses its route; an unconfigured or unauthorized tier warns and starts the child on the parent route instead.',
+      '`effort` is required; a call without it is rejected before a child starts. Parent route inheritance is disabled by this plugin\'s setting, so only `normal` and `high` are accepted. Selecting a configured tier uses its route; an unconfigured or unauthorized tier warns and starts the child on the fallback route (the parent route, or the Host default route when configured) instead.',
       "Tier selection never adds Subagent authorization. Configure both tiers on this plugin's Configure page under Plugins; the native authorization setting is read at each delegation, so a change applies to the next call in every Session.",
     ].join('\n'),
   )

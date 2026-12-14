@@ -9,8 +9,12 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-/** DSH release the end-to-end matrix is pinned to by `package.json`. */
-const EXPECTED_DSH_VERSION = JSON.parse(
+/**
+ * DSH release the end-to-end matrix is pinned to. `package.json` pins every
+ * `@deepseek-ai/dsh-*` devDependency to one release; `dsh-agent` is the
+ * representative pin because the `dsh` CLI package itself is not a dependency.
+ */
+const PINNED_DSH_VERSION = JSON.parse(
   readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
 ).devDependencies['@deepseek-ai/dsh-agent']
 
@@ -112,29 +116,40 @@ export function runDsh(args, options) {
 }
 
 /**
- * Initialize a fresh Web profile through the standard DSH command, then point
- * pnpm's store into the disposable root.
+ * Assert the `dsh` binary reports the package.json pin.
  * @param {any} run - disposable run.
- * @returns {void}
+ * @returns {string} the verified DSH version.
  */
-export function initializeProfile(run) {
-  if (typeof EXPECTED_DSH_VERSION !== 'string' || EXPECTED_DSH_VERSION.length === 0) {
+export function assertDshVersion(run) {
+  if (typeof PINNED_DSH_VERSION !== 'string' || PINNED_DSH_VERSION.length === 0) {
     throw new Error('package.json must pin @deepseek-ai/dsh-agent for the end-to-end matrix')
   }
   const version = run.dsh(['--version'])
   if (version.status !== 0) throw new Error(`dsh --version failed:\n${version.stderr}\n${version.stdout}`)
   const actual = version.stdout.trim()
-  if (actual !== EXPECTED_DSH_VERSION) {
+  if (actual !== PINNED_DSH_VERSION) {
     throw new Error(
-      `the end-to-end matrix requires DSH ${EXPECTED_DSH_VERSION} (package.json pin), but the dsh binary reports ${actual}`,
+      `the end-to-end matrix requires DSH ${PINNED_DSH_VERSION} (package.json pin), but the dsh binary reports ${actual}`,
     )
   }
+  return actual
+}
+
+/**
+ * Initialize a fresh Web profile through the standard DSH command, then point
+ * pnpm's store into the disposable root.
+ * @param {any} run - disposable run.
+ * @returns {string} the verified DSH version.
+ */
+export function initializeProfile(run) {
+  const dshVersion = assertDshVersion(run)
   const dumped = run.dsh(['--profile', 'web', '--dump-config'])
   if (dumped.status !== 0) throw new Error(`web profile initialization failed:\n${dumped.stderr}\n${dumped.stdout}`)
   writeFileSync(
     resolve(run.profileDir, '.npmrc'),
     `store-dir=${resolve(run.root, 'store')}\ncache-dir=${resolve(run.root, 'env', 'pnpm-cache')}\n`,
   )
+  return dshVersion
 }
 
 /**

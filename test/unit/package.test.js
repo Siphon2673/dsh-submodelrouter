@@ -9,7 +9,7 @@ const patch = readFileSync(`${root}cordis.patch.yml`, 'utf8')
 const readme = readFileSync(`${root}README.md`, 'utf8')
 const readmeZh = readFileSync(`${root}README.zh.md`, 'utf8')
 const client = readFileSync(`${root}client.js`, 'utf8')
-const DSH_VERSION = '0.3.0-rc.1'
+const DSH_VERSION = packageJson.devDependencies?.['@deepseek-ai/dsh-agent']
 
 test('the manifest declares a dual-face bundle without a DSH version gate', () => {
   assert.equal(packageJson.name, 'dsh-submodelrouter')
@@ -69,7 +69,8 @@ test('locale resources carry display metadata in English and Simplified Chinese'
 
 test('README declares only the matrix-tested DSH version and records older lines as prose', () => {
   const versions = [...readme.matchAll(/\|\s*`([^`]+)`\s*\|\s*Tested\s*\|/g)].map((match) => match[1])
-  assert.deepEqual(versions, ['0.3.0-rc.1'])
+  assert.equal(typeof DSH_VERSION, 'string')
+  assert.deepEqual(versions, [DSH_VERSION])
   assert.equal([...readme.matchAll(/^\|\s*`0\./gm)].length, 1, 'the table must not list an off-matrix version')
   assert.match(readme, /`0\.2\.x` plugin line was verified on DSH `0\.2\.2-rc\.5`/)
   assert.match(readme, /DSH\s+`0\.2\.2-rc\.1` was structurally compatible in that line/)

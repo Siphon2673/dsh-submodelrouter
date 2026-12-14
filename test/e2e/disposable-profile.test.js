@@ -46,7 +46,7 @@ test(
       cleanup: 'pending',
     }
     try {
-      initializeProfile(run)
+      evidence.dshVersion = initializeProfile(run)
       installBundle(run, repoRoot)
       installBundle(run, providerBundle)
 

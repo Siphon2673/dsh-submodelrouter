@@ -75,7 +75,7 @@ test(
     let browser
     const evidence = { runId: run.runId, startedAt: new Date().toISOString(), steps: [], cleanup: 'pending' }
     try {
-      initializeProfile(run)
+      evidence.dshVersion = initializeProfile(run)
       installBundle(run, repoRoot)
       installBundle(run, providerBundle)
       installBundle(run, seederBundle)

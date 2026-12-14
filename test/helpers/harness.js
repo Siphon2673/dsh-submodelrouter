@@ -121,10 +121,12 @@ export async function createHarness(options = {}) {
   ctx.llm.registerAdapter([PROVIDER], adapter)
   await ctx.plugin(Persistence, { root, compression: 'none' })
   await ctx.plugin(SessionQuery)
+  const defaultModelConfig =
+    options.defaultModel === undefined ? {} : { defaultModel: options.defaultModel }
   let modelSelectionFiber = await ctx.plugin(SubagentModelSelection, {
     enabled: options.policy !== undefined,
     allowedModels: options.policy ?? [],
-    ...(options.defaultModel === undefined ? {} : { defaultModel: options.defaultModel }),
+    ...defaultModelConfig,
   })
   await ctx.plugin(SubagentRuntime, {
     maxDepth: 1,
@@ -242,7 +244,7 @@ export async function createHarness(options = {}) {
       modelSelectionFiber = await ctx.plugin(SubagentModelSelection, {
         enabled: true,
         allowedModels: routes,
-        ...(options.defaultModel === undefined ? {} : { defaultModel: options.defaultModel }),
+        ...defaultModelConfig,
       })
     },
     /**

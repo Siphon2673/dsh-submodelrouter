@@ -64,7 +64,7 @@ test('names the native default route when it replaces parent inheritance', () =>
     'high',
     REASON_NOT_AUTHORIZED,
     'reviewer',
-    'the native default route',
+    true,
   )
   assert.equal(
     warning,

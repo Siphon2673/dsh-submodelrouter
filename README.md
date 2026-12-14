@@ -24,9 +24,10 @@ selector. It reads the native Subagent allowlist and never changes it.
   whose result is directly trusted or whose errors are expensive. The semantics
   describe how much capability to spend, not a task category.
 - `inherit` is an explicit selection, not a third effort tier. It starts the
-  child on the parent route, produces no warning, is not checked against the
-  Native allowlist, and is available only while parent route inheritance is
-  allowed. Use it only when the child must work at the parent's capability.
+  child from the parent route unless the Host configures a default child route,
+  produces no warning, is not checked against the Native allowlist, and is
+  available only while parent route inheritance is allowed. Use it only when
+  the child must work at the parent's capability.
 - The masked description keeps the native delegation preamble except for
   sentences naming the removed route fields, then appends a required-effort
   suffix for the current mode. It does not explain Parent fallback.
@@ -171,8 +172,9 @@ the profile after install, uninstall, or enablement changes.
   This is recorded as an amendment to
   [ADR-0002](docs/adr/0002-required-effort-explicit-inherit.md).
   The standard preset has neither setting; a profile override that adds them is
-  outside the v1 guarantee, and the fallback wording only describes the standard
-  preset.
+  outside the v1 guarantee. The fallback warning names the native default route
+  when the Host setting provides one, but it cannot see provider or tool route
+  defaults that take precedence over it.
 - Reasoning effort is a native model capability, not an effort tier. The editor
   lists the selected model's advertised efforts and stores no value for "Model
   default". Changing the route resets the effort.
@@ -243,7 +245,9 @@ stores only sanitized evidence under `.scratch/submodelrouter/e2e-evidence`, and
 removes the temporary root after success or failure. One suite saves the
 inheritance switch through the real Configure page and observes the next-step
 schema, discovery, and tool behavior on two live Agents; another covers install,
-Configure, disable/re-enable, uninstall, and Session restore.
+Configure, disable/re-enable, uninstall, and Session restore; a third drives an
+unauthorized tier through the linked profile and asserts one parent-route Parent
+fallback. Each evidence record carries the verified `dsh` version.
 
 Tests use the real DSH tool runtime with a scripted LLM adapter, a production
 AgentLoop, and real Sessions. The end-to-end suite creates a disposable

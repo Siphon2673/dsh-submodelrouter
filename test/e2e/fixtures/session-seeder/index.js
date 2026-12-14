@@ -186,11 +186,10 @@ async function callTool(ctx, agent, name, args) {
 
 /** Read the model-facing facts for one live Agent. */
 async function inspectAgent(ctx, agent) {
-  const schemas = ctx.tools.schemas(agent)
+  const schemas = ctx.tools.getAll(agent)
   const schema = schemas.find((tool) => tool.name === 'subagent')
   const discovery = schemas.find((tool) => tool.name === 'list_subagent_models')
-  const visible = ctx.tools
-    .definitions(agent)
+  const visible = schemas
     .filter((tool) => tool.name === 'subagent' || tool.name === 'list_subagent_models')
     .map((tool) => tool.name)
   const missing = await callTool(ctx, agent, 'subagent', { description: 'inspect-missing', prompt: 'x' })

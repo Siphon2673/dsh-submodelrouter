@@ -12,9 +12,9 @@ selector. It reads the native Subagent allowlist and never changes it.
 
 ## What the model sees
 
-- `subagent` keeps its native delegation parameters (`cwd`, `description`,
-  `name` when the native tool exposes it, `prompt`, plus `agent_preset` when
-  exposed) and drops `provider`, `model`, and `reasoning_effort`.
+- `subagent` keeps its native delegation parameters (`description`, `name`
+  when the native tool exposes it, `prompt`, plus `agent_preset` when exposed)
+  and drops `provider`, `model`, and `reasoning_effort`.
 - `effort` is required. Any call without it fails argument validation before
   the native execution runs. With the inheritance switch on, the accepted
   values are `normal`, `high`, and `inherit`; with it off, only `normal` and
@@ -101,10 +101,10 @@ authorization namespace. Saved routes that later become unauthorized or
 unavailable, and saved efforts that become unsupported, remain visible and
 repairable.
 
-Native Subagent authorization is sampled when a Session starts. After changing
-it, start a new Session for the new routes to be authorized. Tier-mapping edits
-apply to the next delegation, including in an existing Session; a route that the
-existing Session does not authorize follows Parent fallback. A switch change
+Native Subagent authorization is read at each delegation, so a change applies to
+the next call in every Session, including existing ones. Tier-mapping edits
+apply to the next delegation too; a route the current setting does not
+authorize follows Parent fallback. A switch change
 rebuilds every live Agent's model-facing schema and discovery from the next
 step, without a restart or duplicate registrations. An already-emitted,
 unstarted call in the current step may fail with the runtime's unknown-tool
@@ -163,9 +163,12 @@ the profile after install, uninstall, or enablement changes.
   degrades the fallback wording.
 - The `subagent` row must not configure fixed child `agentOptions` or provider
   route defaults if you rely on the parent-route guarantee for explicit
-  `inherit` or Parent fallback. The standard preset has no such defaults; a
-  profile override that adds them is outside the v1 guarantee, and the fallback
-  wording only describes the standard preset.
+  `inherit` or Parent fallback. On DSH `0.3.0-rc.1`, a configured native
+  `defaultModel` also replaces parent inheritance for a call with no route
+  fields, so `inherit` and Parent fallback start on that default route instead.
+  The standard preset has neither setting; a profile override that adds them is
+  outside the v1 guarantee, and the fallback wording only describes the standard
+  preset.
 - Reasoning effort is a native model capability, not an effort tier. The editor
   lists the selected model's advertised efforts and stores no value for "Model
   default". Changing the route resets the effort.
@@ -174,7 +177,8 @@ the profile after install, uninstall, or enablement changes.
 
 | DSH version | Verification status |
 | --- | --- |
-| `0.2.2-rc.5` | Tested |
+| `0.3.0-rc.1` | Tested |
+| `0.2.2-rc.5` | Previous verified release, not in the current test matrix |
 | `0.2.2-rc.1` | Structurally compatible, not in the test matrix |
 
 The manifest declares no `engines.dsh` and no pinned DSH peer version, so an
@@ -187,6 +191,22 @@ from the actual failure. No version exemption is part of the normal install
 path. Do not add a row to the table above unless the full matrix has passed on
 that version.
 
+### Upgrade notes for DSH 0.3
+
+- DSH `0.3.0-rc.1` records no per-Session model-selection authorization; the
+  native setting is read at each delegation. A Session whose log still carries
+  the old policy event is unaffected, but this plugin's Parent-fallback reason
+  now names the current setting.
+- The plugin requires the native `subagent` row to expose `provider`, `model`,
+  and `reasoning_effort` (the Web and Desktop standard preset enables model
+  selection). A preset with model selection disabled keeps native delegation
+  and is reported as an unreviewed structure.
+- A DSH profile upgrade can drop a third-party bundle from
+  `dsh.profile.bundles` while keeping the dependency and the configuration
+  patch. If Plugin Manager lists `dsh-submodelrouter` as installed but disabled,
+  enable it again; the existing `submodelrouter` patch row then applies to the
+  inserted bundle row.
+
 ## Development
 
 The Host adapter is plain ESM JavaScript. The browser half is a hand-authored
@@ -198,7 +218,7 @@ npm run typecheck
 npm test
 ```
 
-The automated matrix runs against DSH `0.2.2-rc.5`; `0.2.2-rc.1` is retained only
+The automated matrix runs against DSH `0.3.0-rc.1`; `0.2.2-rc.1` is retained only
 as a unit fixture for the previous result shape. The browser end-to-end suite is
 opt-in because it needs Playwright's Chromium:
 

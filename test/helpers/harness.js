@@ -14,6 +14,7 @@ import {
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import * as Spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import * as ToolSubagent from '@deepseek-ai/dsh-tool-subagent'
+import SubagentModelSelection from '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
 import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionQuery from '@deepseek-ai/dsh-session-query'
 import { LlmAdapter, LlmError } from '@deepseek-ai/dsh-llm'
@@ -119,6 +120,10 @@ export async function createHarness(options = {}) {
   ctx.llm.registerAdapter([PROVIDER], adapter)
   await ctx.plugin(Persistence, { root, compression: 'none' })
   await ctx.plugin(SessionQuery)
+  let modelSelectionFiber = await ctx.plugin(SubagentModelSelection, {
+    enabled: options.policy !== undefined,
+    allowedModels: options.policy ?? [],
+  })
   await ctx.plugin(SubagentRuntime, {
     maxDepth: 1,
     maxActiveSubagents: options.maxActiveSubagents ?? 8,
@@ -151,9 +156,6 @@ export async function createHarness(options = {}) {
       SessionId(`parent-${index}-${Math.random().toString(36).slice(2)}`),
       { provider: PROVIDER, model: 'parent-model' },
     )
-    if (options.policy !== undefined) {
-      agent.session.append('subagent/model-selection-policy', { allowedModels: options.policy })
-    }
     agents.push(agent)
   }
   return {
@@ -229,14 +231,16 @@ export async function createHarness(options = {}) {
       return ctx.agents.list().length
     },
     /**
-     * Allow one route in every parent Session.
+     * Replace the live Host model-selection routes.
      * @param {readonly {provider: string, model: string}[]} routes - authorized routes.
-     * @returns {void}
+     * @returns {Promise<void>}
      */
-    allow(routes) {
-      for (const agent of agents) {
-        agent.session.append('subagent/model-selection-policy', { allowedModels: routes })
-      }
+    async allow(routes) {
+      await modelSelectionFiber.dispose()
+      modelSelectionFiber = await ctx.plugin(SubagentModelSelection, {
+        enabled: true,
+        allowedModels: routes,
+      })
     },
     /**
      * Mount the router plugin.

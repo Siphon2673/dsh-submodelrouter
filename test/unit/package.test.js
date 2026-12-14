@@ -9,10 +9,11 @@ const patch = readFileSync(`${root}cordis.patch.yml`, 'utf8')
 const readme = readFileSync(`${root}README.md`, 'utf8')
 const readmeZh = readFileSync(`${root}README.zh.md`, 'utf8')
 const client = readFileSync(`${root}client.js`, 'utf8')
+const DSH_VERSION = '0.3.0-rc.1'
 
 test('the manifest declares a dual-face bundle without a DSH version gate', () => {
   assert.equal(packageJson.name, 'dsh-submodelrouter')
-  assert.equal(packageJson.version, '0.2.0')
+  assert.equal(packageJson.version, '0.3.0')
   assert.equal(packageJson.type, 'module')
   assert.equal(packageJson.engines?.dsh, undefined)
   assert.equal(packageJson.dsh.manifestVersion, 1)
@@ -35,10 +36,10 @@ test('genuine DSH runtime peers are ungated and development pins are exact', () 
   assert.ok(dshPeers.length > 0)
   for (const name of dshPeers) {
     assert.equal(packageJson.peerDependencies[name], '*', name)
-    assert.equal(packageJson.devDependencies[name], '0.2.2-rc.5', name)
+    assert.equal(packageJson.devDependencies[name], DSH_VERSION, name)
   }
-  assert.equal(packageJson.devDependencies['@deepseek-ai/dsh-tool-subagent'], '0.2.2-rc.5')
-  assert.equal(packageJson.devDependencies['@deepseek-ai/dsh-tool-testkit'], '0.2.2-rc.5')
+  assert.equal(packageJson.devDependencies['@deepseek-ai/dsh-tool-subagent'], DSH_VERSION)
+  assert.equal(packageJson.devDependencies['@deepseek-ai/dsh-tool-testkit'], DSH_VERSION)
 })
 
 test('the bundle patch inserts one uniquely identified row', () => {
@@ -67,8 +68,9 @@ test('locale resources carry display metadata in English and Simplified Chinese'
 })
 
 test('README declares the tested and structurally compatible DSH versions', () => {
-  const versions = [...readme.matchAll(/\|\s*`([^`]+)`\s*\|\s*(Tested|Unverified)/g)].map((match) => match[1])
-  assert.deepEqual(versions, ['0.2.2-rc.5'])
+  const versions = [...readme.matchAll(/\|\s*`([^`]+)`\s*\|\s*Tested\s*\|/g)].map((match) => match[1])
+  assert.deepEqual(versions, ['0.3.0-rc.1'])
+  assert.match(readme, /\|\s*`0\.2\.2-rc\.5`\s*\|\s*Previous verified release/)
   assert.match(readme, /\|\s*`0\.2\.2-rc\.1`\s*\|\s*Structurally compatible, not in the test matrix\s*\|/)
   assert.doesNotMatch(readme, /### Known incompatible/)
   assert.doesNotMatch(readme, /`0\.2\.2-rc\.2`\s*–\s*`0\.2\.2-rc\.5`/)
@@ -83,7 +85,8 @@ test('README declares the tested and structurally compatible DSH versions', () =
   assert.match(readme, /allowInheritance/)
   assert.match(readme, /explicit `inherit`/)
   assert.match(readme, /drops `provider`, `model`, and `reasoning_effort`/)
-  assert.match(readmeZh, /\|\s*`0\.2\.2-rc\.5`\s*\|\s*已测试\s*\|/)
+  assert.match(readmeZh, /\|\s*`0\.3\.0-rc\.1`\s*\|\s*已测试\s*\|/)
+  assert.match(readmeZh, /\|\s*`0\.2\.2-rc\.5`\s*\|\s*此前已验证的版本/)
   assert.match(readmeZh, /\|\s*`0\.2\.2-rc\.1`\s*\|\s*结构兼容，未纳入测试矩阵\s*\|/)
   assert.doesNotMatch(readmeZh, /### 已知不兼容/)
   assert.doesNotMatch(readmeZh, /`0\.2\.2-rc\.2`\s*–\s*`0\.2\.2-rc\.5`/)

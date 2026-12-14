@@ -152,10 +152,10 @@ test('a native tool/provider reload is rebuilt from the current definition', asy
   const h = await createHarness({ config: { high: { provider: PROVIDER, model: 'high-model' } } })
   const scope = scopeOf(h.agent.ctx)
   try {
-    assert.ok(h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent').parameters.properties.effort)
+    assert.ok(h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent').parameters.properties.effort)
     await h.remountToolSubagent({})
     await settle()
-    let schema = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+    let schema = h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')
     assert.ok(schema.parameters.properties.effort)
     assert.equal(schema.parameters.properties.provider, undefined)
     const afterNativeReload = await h.delegate({ description: 'x', prompt: 'y', effort: 'inherit' })
@@ -164,11 +164,11 @@ test('a native tool/provider reload is rebuilt from the current definition', asy
 
     await h.toolSubagentFiber.dispose()
     await settle()
-    assert.equal(h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent'), undefined)
+    assert.equal(h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent'), undefined)
 
     const disposeReplacement = h.ctx.tools.register(replacementNative({ agent_preset: { type: 'string', enum: ['a', 'b'] } }))
     await settle()
-    schema = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+    schema = h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')
     assert.deepEqual(Object.keys(schema.parameters.properties), [
       'cwd',
       'description',
@@ -182,7 +182,7 @@ test('a native tool/provider reload is rebuilt from the current definition', asy
 
     disposeReplacement()
     await settle()
-    assert.equal(h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent'), undefined)
+    assert.equal(h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent'), undefined)
   } finally {
     await h.dispose()
   }
@@ -225,7 +225,7 @@ test('a same-scope foreign mask is a visible conflict, never an adapter chain', 
     assert.equal(discovery, h.native('list_subagent_models'), 'the native discovery definition must not be replaced')
     assert.doesNotMatch(discovery?.description ?? '', /effort tiers/)
     assert.equal(
-      h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent').description,
+      h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent').description,
       'foreign mask',
     )
     assert.ok(warnings.some((line) => line.includes('refusing to stack a second adapter')))
@@ -241,8 +241,8 @@ test('disable and re-enable clean up every live Agent without duplicates', async
     agents: 2,
   })
   const scopes = h.agents.map((agent) => scopeOf(agent.ctx))
-  const masked = (scope) => h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')?.parameters.properties.effort !== undefined
-  const nativeVisible = (scope) => h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')?.parameters.properties.provider !== undefined
+  const masked = (scope) => h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')?.parameters.properties.effort !== undefined
+  const nativeVisible = (scope) => h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')?.parameters.properties.provider !== undefined
   try {
     assert.deepEqual(scopes.map(masked), [true, true])
 
@@ -255,8 +255,8 @@ test('disable and re-enable clean up every live Agent without duplicates', async
       await settle()
       assert.deepEqual(scopes.map(masked), [true, true])
       for (const scope of scopes) {
-        assert.equal(h.ctx.tools.definitions(scope).filter((tool) => tool.name === 'subagent').length, 1)
-        assert.equal(h.ctx.tools.definitions(scope).filter((tool) => tool.name === 'list_subagent_models').length, 1)
+        assert.equal(h.ctx.tools.getAll(scope).filter((tool) => tool.name === 'subagent').length, 1)
+        assert.equal(h.ctx.tools.getAll(scope).filter((tool) => tool.name === 'list_subagent_models').length, 1)
       }
     }
     await fiber.dispose()
@@ -313,7 +313,7 @@ test('an unknown child identity still routes and reports the contract once', asy
       assert.match(identityErrors[0], /actual output fields are \[childRef, kind\]/)
 
       const scope = scopeOf(h.agent.ctx)
-      const schema = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+      const schema = h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')
       assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
 
       const fallback = await h.delegate({ description: 'unknown', prompt: 'do it', effort: 'high' })
@@ -360,7 +360,7 @@ test('a native description that cannot be rewritten is logged once and still mas
       assert.match(descriptionErrors()[0], /Shape: name="subagent"/)
 
       const scope = scopeOf(h.agent.ctx)
-      const schema = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+      const schema = h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')
       assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
       assert.match(schema.description, /^Delegate a self-contained task to a subagent/)
       assert.doesNotMatch(schema.description, /`provider`|`model`|`reasoning_effort`/)
@@ -415,7 +415,7 @@ test('a rewriteable native description is not reported as a fallback', async () 
         errors.join('\n'),
       )
       const scope = scopeOf(h.agent.ctx)
-      const schema = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+      const schema = h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')
       assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
       assert.doesNotMatch(schema.description, /`provider`|`model`|`reasoning_effort`/)
     } finally {
@@ -430,9 +430,9 @@ test('a rewriteable native description is not reported as a fallback', async () 
 test('a live allowInheritance change rebuilds every live Agent without duplicates', async () => {
   const h = await createHarness({ config: false, agents: 2 })
   const scopes = h.agents.map((agent) => scopeOf(agent.ctx))
-  const schema = (scope) => h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+  const schema = (scope) => h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')
   const definitions = (scope) =>
-    h.ctx.tools.definitions(scope).filter((tool) => tool.name === 'subagent' || tool.name === 'list_subagent_models')
+    h.ctx.tools.getAll(scope).filter((tool) => tool.name === 'subagent' || tool.name === 'list_subagent_models')
   const live = { value: true, get() { return this.value } }
   try {
     install(h.ctx, {
@@ -590,9 +590,9 @@ test('an unreviewed native shape is reported once per signature and self-heals',
       const scope = scopeOf(h.agent.ctx)
       assert.equal(errors.length, 1, errors.join('\n'))
       assert.match(errors[0], /does not match the reviewed native structure/)
-      assert.match(errors[0], /parameters=\[cwd, description, name, prompt\]/)
+      assert.match(errors[0], /parameters=\[description, name, prompt\]/)
       assert.equal(
-        h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent').parameters.properties.effort,
+        h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent').parameters.properties.effort,
         undefined,
         'an unreviewed surface must keep native delegation',
       )
@@ -616,7 +616,7 @@ test('an unreviewed native shape is reported once per signature and self-heals',
       await h.remountToolSubagent({})
       await settle()
       assert.deepEqual(
-        h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent').parameters.properties.effort.enum,
+        h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent').parameters.properties.effort.enum,
         ['normal', 'high', 'inherit'],
       )
       const result = await h.delegate({ description: 'healed', prompt: 'do it', effort: 'inherit' })

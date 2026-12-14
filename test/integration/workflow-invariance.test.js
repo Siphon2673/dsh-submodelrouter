@@ -120,26 +120,26 @@ test('workflow children keep the parent route and the workflow definition is unt
     const scope = scopeOf(h.agent.ctx)
     const workflowBefore = h.ctx.tools.get('workflow', scope)
     assert.ok(workflowBefore, 'the production workflow tool must be mounted')
-    const workflowSchemaBefore = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'workflow')
+    const workflowSchemaBefore = h.ctx.tools.getAll(scope).find((tool) => tool.name === 'workflow')
     assert.ok(workflowSchemaBefore)
 
     // Mount the plugin with a configured high tier; the workflow path must not use it.
     await h.mountRouter({ high: { provider: PROVIDER, model: 'high-model', reasoningEffort: 'high' } })
-    h.allow([{ provider: PROVIDER, model: 'high-model' }])
+    await h.allow([{ provider: PROVIDER, model: 'high-model' }])
     await settle()
 
     assert.equal(h.ctx.tools.get('workflow', scope), workflowBefore, 'the workflow definition object must not be replaced')
     assert.deepEqual(
-      h.ctx.tools.schemas(scope).find((tool) => tool.name === 'workflow'),
+      h.ctx.tools.getAll(scope).find((tool) => tool.name === 'workflow'),
       workflowSchemaBefore,
       'the workflow schema must not change',
     )
     assert.equal(h.ctx.tools.get('subagent_fork', scope), fork, 'the fork definition object must not be replaced')
     assert.deepEqual(
-      Object.keys(h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent_fork').parameters.properties),
+      Object.keys(h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent_fork').parameters.properties),
       ['description', 'prompt'],
     )
-    const masked = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+    const masked = h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')
     assert.deepEqual(masked.parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
 
     const forkCall = await h.call('subagent_fork', { description: 'fork', prompt: 'fork it' })

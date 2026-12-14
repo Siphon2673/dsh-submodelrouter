@@ -295,7 +295,7 @@ test('the page renders the same states and actions in Simplified Chinese', async
     assert.ok(await view.findByText('Effort 档位'))
     assert.ok(view.getByText('Subagent 模型授权已启用。'))
     assert.ok(view.getByText(/原生设置: Plugins → Subagent/))
-    assert.ok(view.getByText(/授权在 Session 启动时记录/))
+    assert.ok(view.getByText(/授权在每次委派时读取/))
     assert.ok(view.getByRole('button', { name: '保存' }))
     assert.ok(view.getByLabelText('Normal Provider'))
   } finally {

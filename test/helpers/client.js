@@ -98,8 +98,8 @@ export async function createPageHarness(options = {}) {
       },
     },
     remote: {
-      session: {
-        async modelCatalog() {
+      models: {
+        async catalog() {
           return { ok: true, value: catalog }
         },
       },

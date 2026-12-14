@@ -554,7 +554,7 @@ test('discovery ON reports the inherit entry and tier status without routes', ()
       '- high: work whose result is directly trusted or whose errors are expensive. Status: not configured.',
       '- inherit: starts the child on the parent route, only when it must work at your capability. Not an effort tier; not subject to the native allowlist.',
       '`effort` is required; a call without it is rejected before a child starts. Selecting a configured tier uses its route; an unconfigured or unauthorized tier warns and starts the child on the parent route instead.',
-      "Tier selection never adds Subagent authorization. Configure both tiers on this plugin's Configure page under Plugins, and start a new Session after changing Subagent authorization.",
+      "Tier selection never adds Subagent authorization. Configure both tiers on this plugin's Configure page under Plugins; the native authorization setting is read at each delegation, so a change applies to the next call in every Session.",
     ].join('\n'),
   )
   assert.doesNotMatch(text, /normal-secret-route/)
@@ -570,7 +570,7 @@ test('discovery OFF drops the inherit entry and states that inheritance is disab
       '- normal: routine, checkable, or cheap-to-redo work. Status: not configured.',
       '- high: work whose result is directly trusted or whose errors are expensive. Status: not configured.',
       '`effort` is required; a call without it is rejected before a child starts. Parent route inheritance is disabled by this plugin\'s setting, so only `normal` and `high` are accepted. Selecting a configured tier uses its route; an unconfigured or unauthorized tier warns and starts the child on the parent route instead.',
-      "Tier selection never adds Subagent authorization. Configure both tiers on this plugin's Configure page under Plugins, and start a new Session after changing Subagent authorization.",
+      "Tier selection never adds Subagent authorization. Configure both tiers on this plugin's Configure page under Plugins; the native authorization setting is read at each delegation, so a change applies to the next call in every Session.",
     ].join('\n'),
   )
   assert.doesNotMatch(text, /- inherit:/)
@@ -593,14 +593,15 @@ test('the discovery definition follows the mode and exposes no route parameters'
 test('the discovery description is the approved contract', () => {
   assert.equal(
     DISCOVERY_DESCRIPTION,
-    'Inspect the `effort` values accepted by `subagent` without changing the current Agent. Returns the accepted values, tier configuration status, the required-selection rule, and Parent-fallback behavior. It never returns raw provider/model routes or claims that the current Session authorizes a route.',
+    'Inspect the `effort` values accepted by `subagent` without changing the current Agent. Returns the accepted values, tier configuration status, the required-selection rule, and Parent-fallback behavior. It never returns raw provider/model routes or claims that a route is authorized.',
   )
   assert.doesNotMatch(DISCOVERY_DESCRIPTION, /omission|Omit `effort`/)
 })
 
-test('the prompt template carries the complete rc.5 guidance', () => {
-  const single = promptSectionText(['subagent'])
+test('the prompt template carries the complete 0.3.0 guidance', () => {
+  const single = promptSectionText(['subagent'], 8)
   assert.match(single, /continue useful work while they run/)
+  assert.match(single, /The concurrency limit of all the subagents is 8\./)
   assert.match(single, /Collect the subagent results required to complete the task before giving the user a final answer\./)
   assert.match(
     single,
@@ -608,4 +609,5 @@ test('the prompt template carries the complete rc.5 guidance', () => {
   )
   assert.match(single, /Start independent delegations with `subagent` together/)
   assert.match(promptSectionText(['subagent', 'subagent_fork']), /with `subagent` or `subagent_fork` together/)
+  assert.doesNotMatch(promptSectionText(['subagent']), /concurrency limit/)
 })

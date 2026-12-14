@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
       authEnableHint:
         'Enable Model selection under Plugins → Subagent and add at least one route. Only currently authorized routes are offered here.',
       authSessionHint:
-        'Authorization is recorded when a Session starts. An existing Session keeps its recorded authorization; a route it does not authorize falls back to the parent route with a warning.',
+        'Authorization is read at each delegation. A change applies to the next call in every Session, including existing ones; a route it does not authorize falls back to the parent route with a warning.',
       authPathLabel: 'Native settings',
       authPath: NATIVE_PATH,
       normalTitle: 'Normal',
@@ -75,7 +75,7 @@ window.__ModuleLoader__.load({
       authEmpty: 'Subagent 模型授权没有可用路由。',
       authEnableHint: '请在 Plugins → Subagent 中启用 Model selection 并添加至少一条路由。此处只提供当前已授权的路由。',
       authSessionHint:
-        '授权在 Session 启动时记录。已存在的 Session 会保留它记录的授权；未授权的路由会带警告回退到父路由。',
+        '授权在每次委派时读取。修改后对每个 Session（包括已存在的 Session）的下一次调用生效；未授权的路由会带警告回退到父路由。',
       authPathLabel: '原生设置',
       authPath: NATIVE_PATH,
       normalTitle: 'Normal',
@@ -112,7 +112,7 @@ window.__ModuleLoader__.load({
       configured: '已配置',
     }
 
-    const inject = ['slots', 'locale', 'remote', 'remote.session', 'configForms']
+    const inject = ['slots', 'locale', 'remote', 'remote.models', 'configForms']
 
     /** Stable identity for one exact route. */
     function routeKey(route) {
@@ -210,7 +210,7 @@ window.__ModuleLoader__.load({
         const load = async () => {
           const current = ++generation
           try {
-            const response = await ctx.remote.session.modelCatalog()
+            const response = await ctx.remote.models.catalog()
             if (!alive || current !== generation) return
             if (response?.ok) {
               setState({

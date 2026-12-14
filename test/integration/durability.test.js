@@ -11,6 +11,7 @@ import {
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import * as Spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import * as ToolSubagent from '@deepseek-ai/dsh-tool-subagent'
+import SubagentModelSelection from '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
 import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionQuery from '@deepseek-ai/dsh-session-query'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -58,6 +59,10 @@ async function mountContext(root, withRouter) {
   ctx.llm.registerAdapter([PROVIDER], new DelegatingAdapter())
   await ctx.plugin(Persistence, { root, compression: 'none' })
   await ctx.plugin(SessionQuery)
+  await ctx.plugin(SubagentModelSelection, {
+    enabled: true,
+    allowedModels: [{ provider: PROVIDER, model: 'high-model' }],
+  })
   await ctx.plugin(SubagentRuntime, { maxDepth: 1, maxActiveSubagents: 8 })
   await ctx.plugin(Spawn, { providerName: 'spawn' })
   await ctx.plugin(ToolSubagent, {
@@ -83,9 +88,6 @@ test('parent and child Sessions restore after uninstall without a plugin project
     const parent = await first.harness.create(SessionId('durable-parent'), {
       provider: PROVIDER,
       model: 'parent-model',
-    })
-    parent.session.append('subagent/model-selection-policy', {
-      allowedModels: [{ provider: PROVIDER, model: 'high-model' }],
     })
     parent.send(
       {

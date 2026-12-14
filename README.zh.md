@@ -10,8 +10,8 @@ reasoning effort；由你配置每一档使用哪条路由。
 
 ## 模型看到什么
 
-- `subagent` 保留原生委派参数（`cwd`、`description`、原生存在时的 `name`、
-  `prompt`，以及原生存在时的 `agent_preset`），移除 `provider`、`model`、
+- `subagent` 保留原生委派参数（`description`、原生存在时的 `name`、`prompt`，
+  以及原生存在时的 `agent_preset`），移除 `provider`、`model`、
   `reasoning_effort`。
 - `effort` 是必填参数；缺少它的调用会在原生执行前被参数校验拒绝。继承开关打开时
   接受 `normal`、`high`、`inherit`；关闭时只接受 `normal` 和 `high`，schema 与
@@ -77,8 +77,8 @@ model 会把 effort 重置为“模型默认”，该选项不存储 effort 字�
 较新的值；插件从不写入原生授权命名空间。已保存但后来未授权、不可用或 effort 不再
 受支持的值仍会显示并标记，可继续修复。
 
-原生 Subagent 授权在 Session 启动时采样；修改后请启动新 Session。档位映射修改对
-下一次委派生效（包括已存在的 Session）；旧 Session 未授权的路由会走 Parent fallback。
+原生 Subagent 授权在每次委派时读取；修改后对每个 Session（包括已存在的 Session）的
+下一次调用生效。档位映射修改同样对下一次委派生效；当前设置未授权的路由会走 Parent fallback。
 开关修改会从下一步起重建每个 live Agent 的模型可见 schema 与 discovery，无需重启，
 也不会重复注册；当前 step 中已发出但未开始的调用可能收到运行时的 unknown-tool 错误，
 并在下一步恢复。已经创建的子代理保持启动时的路由。
@@ -117,8 +117,10 @@ profile 中，重装同一 row id 可恢复；插件不会删除配置或 Sessio
   安全改写时，插件会使用自有描述并按检测到的形状各记一次 `error`。文案从不是识别门槛；
   身份字段未知时仍会路由，只降级回退措辞。
 - 若依赖显式 `inherit` 或 Parent fallback 的父路由保证，`subagent` 行不能配置固定
-  child `agentOptions` 或 provider 路由默认值。标准 preset 没有这些默认值；自定义
-  profile 覆盖不在 v1 保证内，回退文案只描述标准 preset。
+  child `agentOptions` 或 provider 路由默认值。在 DSH `0.3.0-rc.1` 上，配置了原生
+  `defaultModel` 时，不带路由字段的调用也会改用该默认路由，因此 `inherit` 与
+  Parent fallback 会从该路由启动。标准 preset 两者都没有；自定义 profile 覆盖不在
+  v1 保证内，回退文案只描述标准 preset。
 - reasoning effort 是原生模型能力，不是档位。编辑器只列出所选模型声明的 efforts，
   “模型默认”对应不存储该字段；切换路由会重置 effort。
 
@@ -126,7 +128,8 @@ profile 中，重装同一 row id 可恢复；插件不会删除配置或 Sessio
 
 | DSH 版本 | 验证状态 |
 | --- | --- |
-| `0.2.2-rc.5` | 已测试 |
+| `0.3.0-rc.1` | 已测试 |
+| `0.2.2-rc.5` | 此前已验证的版本，不在当前测试矩阵 |
 | `0.2.2-rc.1` | 结构兼容，未纳入测试矩阵 |
 
 manifest 不声明 `engines.dsh`，也不固定 DSH peer 版本，因此未验证的 DSH 版本不会仅因
@@ -134,6 +137,18 @@ manifest 不声明 `engines.dsh`，也不固定 DSH peer 版本，因此未验�
 `devDependencies` 中固定同一版本以便构建/测试可复现。`*` 表示有意不设版本门禁，不代表
 所有版本都经过测试：在其他 DSH 版本上，可用服务与 API 形状可能不同，应根据实际失败诊断。
 正常安装路径不需要 version exemption。除非完整矩阵已在某个版本通过，否则不要向表中新增行。
+
+### DSH 0.3 升级说明
+
+- DSH `0.3.0-rc.1` 不再按 Session 记录模型选择授权；原生设置在每次委派时读取。
+  日志里仍带旧 policy 事件的 Session 不受影响，但本插件的 Parent fallback 原因文案
+  已改为描述当前设置。
+- 插件要求原生 `subagent` 行暴露 `provider`、`model`、`reasoning_effort`（Web 与
+  Desktop 标准 preset 已启用 model selection）。关闭 model selection 的 preset 会
+  保持原生委派，并被报告为未审查的结构。
+- DSH 升级可能把第三方 bundle 从 `dsh.profile.bundles` 中移除，但保留依赖与配置
+  patch。如果 Plugin Manager 显示 `dsh-submodelrouter` 已安装但被停用，请重新启用；
+  已有的 `submodelrouter` patch 行会重新作用于插入的 bundle 行。
 
 ## 开发
 
@@ -145,7 +160,7 @@ npm run typecheck
 npm test
 ```
 
-自动化矩阵以 DSH `0.2.2-rc.5` 为准；`0.2.2-rc.1` 只保留为旧结果形状的单元
+自动化矩阵以 DSH `0.3.0-rc.1` 为准；`0.2.2-rc.1` 只保留为旧结果形状的单元
 fixture。浏览器端到端套件需要 Playwright 的 Chromium，因此默认按需运行：
 
 ```sh

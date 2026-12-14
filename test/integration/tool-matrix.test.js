@@ -34,8 +34,8 @@ test('mask exposes a required effort and mode-dependent semantics', async () => 
   const on = await createHarness({ config: {} })
   try {
     const scope = scopeOf(on.agent.ctx)
-    const schema = on.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
-    assert.deepEqual(Object.keys(schema.parameters.properties), ['cwd', 'description', 'name', 'prompt', 'effort'])
+    const schema = on.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')
+    assert.deepEqual(Object.keys(schema.parameters.properties), ['description', 'name', 'prompt', 'effort'])
     assert.deepEqual(schema.parameters.required, ['description', 'prompt', 'effort'])
     assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
     assert.ok(schema.parameters.properties.effort.description.startsWith('Required.'))
@@ -43,7 +43,7 @@ test('mask exposes a required effort and mode-dependent semantics', async () => 
     assert.doesNotMatch(schema.description, /`provider`|`model`|`reasoning_effort`/)
     assert.doesNotMatch(schema.description, /Parent fallback|warns and starts|unconfigured|unauthorized/i)
     assert.doesNotMatch(schema.description, /shallow/i)
-    const discovery = on.ctx.tools.schemas(scope).find((tool) => tool.name === 'list_subagent_models')
+    const discovery = on.ctx.tools.getAll(scope).find((tool) => tool.name === 'list_subagent_models')
     assert.equal(discovery.description, DISCOVERY_DESCRIPTION)
     assert.deepEqual(Object.keys(discovery.parameters.properties), [])
     const discovered = await on.call('list_subagent_models', {})
@@ -57,7 +57,7 @@ test('mask exposes a required effort and mode-dependent semantics', async () => 
   const off = await createHarness({ config: { allowInheritance: false } })
   try {
     const scope = scopeOf(off.agent.ctx)
-    const schema = off.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+    const schema = off.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')
     assert.deepEqual(schema.parameters.required, ['description', 'prompt', 'effort'])
     assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high'])
     assert.ok(schema.description.endsWith(descriptionSuffix(false)))
@@ -200,7 +200,10 @@ test('an unauthorized configured route warns and creates one parent-route child'
     const result = await h.delegate({ description: 'high', prompt: 'do it', effort: 'high' })
     assert.equal(result.isError, false)
     const text = contentText(result)
-    assert.match(text, /Warning: effort tier "high" could not be used because its route is not authorized for this Session/)
+    assert.match(
+      text,
+      /Warning: effort tier "high" could not be used because its route is not authorized by the current subagent model selection setting/,
+    )
     assert.match(text, new RegExp(`${result.value.name} started on the parent route instead`))
     const child = await h.child(result.value.name)
     assert.equal(child.provider, PROVIDER)
@@ -211,12 +214,15 @@ test('an unauthorized configured route warns and creates one parent-route child'
   }
 })
 
-test('an old Session with no recorded policy uses the suffixed allowlist rejection', async () => {
+test('a disabled Host model-selection setting limits explicit selection to the parent route', async () => {
   const h = await createHarness({ config: { high: { provider: PROVIDER, model: 'high-model' } } })
   try {
     const result = await h.delegate({ description: 'high', prompt: 'do it', effort: 'high' })
     assert.equal(result.isError, false)
-    assert.match(contentText(result), /not authorized for this Session/)
+    assert.match(
+      contentText(result),
+      /not authorized by the current subagent model selection setting/,
+    )
     assert.equal((await h.child(result.value.name)).model, 'parent-model')
   } finally {
     await h.dispose()
@@ -334,7 +340,7 @@ test('a fallback result matches the pinned fixture', async () => {
     assert.deepEqual(Object.keys(fallback.value).sort(), ['kind', 'name'])
     assert.equal(
       contentText(fallback),
-      `started subagent ${fallback.value.name}\n\nWarning: effort tier "high" could not be used because its route is not authorized for this Session; subagent ${fallback.value.name} started on the parent route instead.`,
+      `started subagent ${fallback.value.name}\n\nWarning: effort tier "high" could not be used because its route is not authorized by the current subagent model selection setting; subagent ${fallback.value.name} started on the parent route instead.`,
     )
   } finally {
     await h.dispose()
@@ -387,7 +393,7 @@ test('prompt guidance and depth are restored without an extra routing nudge', as
       assert.ok(section)
       assert.equal(
         section.text,
-        'Start independent delegations with `subagent` or `subagent_fork` together in one assistant message and continue useful work while they run. When only waiting for their results remains, end your turn instead of sleeping or polling; the next result starts a new turn. Collect the subagent results required to complete the task before giving the user a final answer.\n\nBash, formatters, code generators, and scripts can overwrite concurrent edits without conflict detection; coordinate their changes explicitly. The agent integrating the work must review the final diff and run relevant tests.',
+        'Start independent delegations with `subagent` or `subagent_fork` together in one assistant message and continue useful work while they run. The concurrency limit of all the subagents is 8. When only waiting for their results remains, end your turn instead of sleeping or polling; the next result starts a new turn. Collect the subagent results required to complete the task before giving the user a final answer.\n\nBash, formatters, code generators, and scripts can overwrite concurrent edits without conflict detection; coordinate their changes explicitly. The agent integrating the work must review the final diff and run relevant tests.',
       )
       const tierSentences = section.text
         .split(/(?<=\.)\s+/)
@@ -419,7 +425,7 @@ test('fork definitions are untouched by the mask', async () => {
     const fork = fakeDelegation('subagent_fork', { provider: { type: 'string' }, model: { type: 'string' } })
     h.agent.ctx.tools.register(fork)
     assert.equal(h.ctx.tools.get('subagent_fork', scope), fork)
-    assert.deepEqual(Object.keys(h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent_fork').parameters.properties), [
+    assert.deepEqual(Object.keys(h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent_fork').parameters.properties), [
       'description',
       'prompt',
       'provider',
@@ -521,22 +527,35 @@ test('an unknown adapter failure is rethrown without Parent fallback', async () 
 })
 
 test('a native provider generation change is rethrown without Parent fallback', async () => {
+  // A non-continuable provider takes the native route preflight, which is where
+  // DSH re-checks the provider generation before starting the child.
+  let startCalls = 0
+  const switching = {
+    name: 'switching',
+    capabilities: { agentOptions: true, agentPreset: false, outputSchema: false, depthLimit: true },
+    inheritsParentContext: false,
+    async start() {
+      startCalls += 1
+      throw new Error('a generation change must fail before the provider starts')
+    },
+  }
   const h = await createHarness({
     config: { high: { provider: PROVIDER, model: 'high-model' } },
     policy: [{ provider: PROVIDER, model: 'high-model' }],
+    providers: [switching],
+    toolProvider: 'switching',
   })
   try {
     const service = h.ctx.subagents
     const original = service.getProvider.bind(service)
-    let reads = 0
     service.getProvider = (name) => {
       const provider = original(name)
-      reads += 1
-      return reads >= 1 ? { ...provider } : provider
+      return name === 'switching' && provider !== undefined ? { ...provider } : provider
     }
     const result = await h.delegate({ description: 'generation', prompt: 'do it', effort: 'high' })
     assert.equal(result.isError, true)
     assert.match(result.error.message, /changed while resolving the child LLM route/)
+    assert.equal(startCalls, 0)
     assert.equal(h.liveAgents(), 1)
   } finally {
     await h.dispose()
@@ -572,14 +591,14 @@ test('a native row without model selection fails activation instead of silently 
     const disposeMalformed = h.ctx.tools.register(fakeDelegation('subagent'))
     try {
       const scope = scopeOf(h.agent.ctx)
-      const before = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+      const before = h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')
       assert.equal(before.parameters.properties.provider, undefined)
       await assert.rejects(
         h.mountRouter({}),
         /refusing to activate because the visible "subagent" tool does not match the reviewed native structure/,
       )
       assert.deepEqual(
-        h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent'),
+        h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent'),
         before,
         'a rejected activation must leave the native delegation surface untouched',
       )
@@ -654,7 +673,7 @@ test('OFF mode still warns and creates one parent-route child for a configured b
     const before = h.liveAgents()
     const result = await h.delegate({ description: 'high', prompt: 'do it', effort: 'high' })
     assert.equal(result.isError, false)
-    assert.match(contentText(result), /not authorized for this Session/)
+    assert.match(contentText(result), /not authorized by the current subagent model selection setting/)
     assert.equal((await h.child(result.value.name)).model, 'parent-model')
     assert.equal(h.liveAgents() - before, 1)
   } finally {
@@ -742,7 +761,7 @@ test('a test-only same-structure external-provider row is adapted with the docum
     })
     try {
       const scope = scopeOf(h.agent.ctx)
-      const schema = h.ctx.tools.schemas(scope).find((tool) => tool.name === 'subagent')
+      const schema = h.ctx.tools.getAll(scope).find((tool) => tool.name === 'subagent')
       assert.deepEqual(schema.parameters.properties.effort.enum, ['normal', 'high', 'inherit'])
       assert.equal(schema.parameters.properties.provider, undefined)
       assert.deepEqual(

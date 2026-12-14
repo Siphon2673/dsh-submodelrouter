@@ -82,11 +82,11 @@ test('canary: the plugin prompt covers every native tool:subagent sentence', asy
     assert.ok(section, 'the native "tool:subagent" prompt section is missing')
     assert.ok(section.text.length > 0, 'the native "tool:subagent" prompt section is empty')
     const visible = h.ctx.tools
-      .schemas(scope)
+      .getAll(scope)
       .filter((tool) => tool.name === 'subagent' || tool.name === 'subagent_fork')
       .map((tool) => tool.name)
       .sort()
-    const pluginText = promptSectionText(visible)
+    const pluginText = promptSectionText(visible, h.ctx.subagents.maxActiveSubagents)
     const nativeSentences = section.text.split(/(?<=[.!?])\s+/).filter((sentence) => sentence.length > 0)
     const missing = nativeSentences.filter((sentence) => !pluginText.includes(sentence))
     assert.deepEqual(
@@ -115,6 +115,8 @@ test('canary: a no-policy native allowlist rejection is recognized', async () =>
       actual = error
     }
     assert.ok(actual instanceof Error, 'the native no-policy allowlist rejection did not throw')
+    assert.equal(actual.name, 'SubagentError', `the native rejection changed shape: ${actual.name}: ${actual.message}`)
+    assert.equal(actual.code, 'MODEL_ROUTE_NOT_ALLOWED', 'the native rejection code changed')
     assert.equal(
       classifySelectedFailure(actual, route),
       REASON_NOT_AUTHORIZED,

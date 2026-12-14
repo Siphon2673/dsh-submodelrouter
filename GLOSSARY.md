@@ -29,7 +29,7 @@ The identifier a native delegation reports for a started child: `name` on DSH `0
 _Avoid_: Child ID, subagent ID
 
 **Native allowlist**:
-The user-controlled list of provider/model routes that may be explicitly selected for subagents. It does not govern pure parent inheritance or enumerate reasoning efforts.
+The user-controlled list of provider/model routes that may be explicitly selected for subagents, read from the live Host model-selection setting at each delegation since DSH `0.3.0-rc.1`. It does not govern pure parent inheritance or enumerate reasoning efforts.
 _Avoid_: Model catalog, installed model list
 
 **Reasoning effort**:

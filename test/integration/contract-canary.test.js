@@ -118,7 +118,7 @@ test('canary: a no-policy native allowlist rejection is recognized', async () =>
     assert.equal(actual.name, 'SubagentError', `the native rejection changed shape: ${actual.name}: ${actual.message}`)
     assert.equal(actual.code, 'MODEL_ROUTE_NOT_ALLOWED', 'the native rejection code changed')
     assert.equal(
-      classifySelectedFailure(actual, route),
+      classifySelectedFailure(actual),
       REASON_NOT_AUTHORIZED,
       `the native allowlist rejection is not classified; actual error: ${actual.name}: ${actual.message}`,
     )

@@ -106,6 +106,7 @@ export class ScriptedAdapter extends LlmAdapter {
  * @param {object} [options] - harness options.
  * @param {Record<string, unknown> | false} [options.config] - plugin config; false mounts no plugin.
  * @param {readonly {provider: string, model: string}[] | undefined} [options.policy] - parent Session allowlist.
+ * @param {{provider: string, model: string}} [options.defaultModel] - native default child route.
  * @param {number} [options.agents] - parent Agent count.
  * @param {readonly string[]} [options.models] - adapter models.
  * @param {readonly string[]} [options.efforts] - adapter efforts.
@@ -123,6 +124,7 @@ export async function createHarness(options = {}) {
   let modelSelectionFiber = await ctx.plugin(SubagentModelSelection, {
     enabled: options.policy !== undefined,
     allowedModels: options.policy ?? [],
+    ...(options.defaultModel === undefined ? {} : { defaultModel: options.defaultModel }),
   })
   await ctx.plugin(SubagentRuntime, {
     maxDepth: 1,
@@ -240,6 +242,7 @@ export async function createHarness(options = {}) {
       modelSelectionFiber = await ctx.plugin(SubagentModelSelection, {
         enabled: true,
         allowedModels: routes,
+        ...(options.defaultModel === undefined ? {} : { defaultModel: options.defaultModel }),
       })
     },
     /**

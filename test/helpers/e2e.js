@@ -9,6 +9,11 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+/** DSH release the end-to-end matrix is pinned to by `package.json`. */
+const EXPECTED_DSH_VERSION = JSON.parse(
+  readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+).devDependencies['@deepseek-ai/dsh-agent']
+
 /**
  * Create one unique disposable run.
  * @param {object} options - run options.
@@ -113,6 +118,17 @@ export function runDsh(args, options) {
  * @returns {void}
  */
 export function initializeProfile(run) {
+  if (typeof EXPECTED_DSH_VERSION !== 'string' || EXPECTED_DSH_VERSION.length === 0) {
+    throw new Error('package.json must pin @deepseek-ai/dsh-agent for the end-to-end matrix')
+  }
+  const version = run.dsh(['--version'])
+  if (version.status !== 0) throw new Error(`dsh --version failed:\n${version.stderr}\n${version.stdout}`)
+  const actual = version.stdout.trim()
+  if (actual !== EXPECTED_DSH_VERSION) {
+    throw new Error(
+      `the end-to-end matrix requires DSH ${EXPECTED_DSH_VERSION} (package.json pin), but the dsh binary reports ${actual}`,
+    )
+  }
   const dumped = run.dsh(['--profile', 'web', '--dump-config'])
   if (dumped.status !== 0) throw new Error(`web profile initialization failed:\n${dumped.stderr}\n${dumped.stdout}`)
   writeFileSync(

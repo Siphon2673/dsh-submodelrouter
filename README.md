@@ -33,7 +33,7 @@ selector. It reads the native Subagent allowlist and never changes it.
 - `list_subagent_models` is replaced with tier-only discovery: tier meanings,
   configured/not-configured status, the required-selection rule, and repair
   guidance. It follows the current mode, returns no raw routes, and makes no
-  claim that a route is authorized in an existing Session.
+  claim that a route is authorized.
 - The native generic delegation/depth guidance is restored while the mask is
   active. No additional tier-routing reminder is added, and `subagent_fork` and
   workflow children keep their native behavior.
@@ -41,13 +41,14 @@ selector. It reads the native Subagent allowlist and never changes it.
 ## Parent fallback
 
 A configured tier is used only when native delegation accepts it. The plugin
-falls back to one parent-route call, with a visible warning, for:
+falls back to one call on the parent route (or the native Default route when
+configured), with a visible warning, for:
 
 - a tier that is not configured;
-- the native Session-allowlist rejection for the selected route. The plugin
-  matches its stable route prefix, so the recorded-policy and
-  no-recorded-policy (older Session) forms both work, and a later DSH suffix
-  or delimiter change does not stop Parent fallback;
+- the native typed model-selection rejection (`SubagentError` code
+  `MODEL_ROUTE_NOT_ALLOWED`) for the selected route. DSH `0.3.0-rc.1` reads the
+  live Host setting on every call; the plugin classifies the typed rejection,
+  never its message text;
 - an unsupported reasoning effort, unregistered provider, or unknown model on
   the reviewed adapters (the typed `NO_ADAPTER` case included).
 
@@ -60,7 +61,8 @@ depth/capacity, provider-generation changes, startup/admission/catalog failures,
 output failures, malformed arguments, and unknown errors are rethrown without a
 fallback. A failing fallback propagates unchanged; the plugin never attempts a
 second child. Explicit results contain `(effort: normal|high|inherit)`; fallback
-results contain the warning and a parent-route statement. The canonical result
+results contain the warning and a parent-route or native-default-route
+statement. The canonical result
 value is the native `{ kind: 'activation', name }`. The warning names the child
 when the native identity field is recognized, and says `the subagent` when it
 is not; the native `started subagent <name>` line always identifies it.
@@ -166,6 +168,8 @@ the profile after install, uninstall, or enablement changes.
   `inherit` or Parent fallback. On DSH `0.3.0-rc.1`, a configured native
   `defaultModel` also replaces parent inheritance for a call with no route
   fields, so `inherit` and Parent fallback start on that default route instead.
+  This is recorded as an amendment to
+  [ADR-0002](docs/adr/0002-required-effort-explicit-inherit.md).
   The standard preset has neither setting; a profile override that adds them is
   outside the v1 guarantee, and the fallback wording only describes the standard
   preset.
@@ -178,8 +182,6 @@ the profile after install, uninstall, or enablement changes.
 | DSH version | Verification status |
 | --- | --- |
 | `0.3.0-rc.1` | Tested |
-| `0.2.2-rc.5` | Previous verified release, not in the current test matrix |
-| `0.2.2-rc.1` | Structurally compatible, not in the test matrix |
 
 The manifest declares no `engines.dsh` and no pinned DSH peer version, so an
 unverified DSH version is not rejected solely for being unverified. The package
@@ -191,17 +193,19 @@ from the actual failure. No version exemption is part of the normal install
 path. Do not add a row to the table above unless the full matrix has passed on
 that version.
 
-Rows record what this plugin line was verified against. DSH `0.2.2-rc.5` was
-verified by the previous `0.2.x` plugin line; the `0.3.x` line's browser half
-calls the DSH 0.3 `models` Remote namespace, so keep plugin `0.2.x` when staying
-on DSH `0.2.2-rc.5`.
+The previous `0.2.x` plugin line was verified on DSH `0.2.2-rc.5`; DSH
+`0.2.2-rc.1` was structurally compatible in that line. This `0.3.x` line targets
+DSH `0.3`: its browser half calls the `models` Remote namespace, which DSH
+`0.2.2` does not provide, and its Host half classifies the typed
+`MODEL_ROUTE_NOT_ALLOWED` rejection. Use a `0.2.x` plugin build when staying on
+DSH `0.2.2`.
 
 ### Upgrade notes for DSH 0.3
 
 - DSH `0.3.0-rc.1` records no per-Session model-selection authorization; the
   native setting is read at each delegation. A Session whose log still carries
-  the old policy event is unaffected, but this plugin's Parent-fallback reason
-  now names the current setting.
+  the old policy event follows the current setting, so a route the old log
+  recorded but the current setting does not authorize follows Parent fallback.
 - The plugin requires the native `subagent` row to expose `provider`, `model`,
   and `reasoning_effort` (the Web and Desktop standard preset enables model
   selection). A preset with model selection disabled keeps native delegation
@@ -223,13 +227,15 @@ npm run typecheck
 npm test
 ```
 
-The automated matrix runs against DSH `0.3.0-rc.1`; `0.2.2-rc.1` is retained only
-as a unit fixture for the previous result shape. The browser end-to-end suite is
-opt-in because it needs Playwright's Chromium:
+The complete matrix runs against DSH `0.3.0-rc.1`; `0.2.2-rc.1` is retained only
+as a unit fixture for the previous result shape. The e2e helper verifies that the
+`dsh` binary reports the version pinned by `package.json` before it creates a
+disposable profile. The browser end-to-end suite is opt-in because it needs
+Playwright's Chromium:
 
 ```sh
 npx playwright install --with-deps chromium
-DSH_E2E=1 npm run test:e2e
+DSH_E2E=1 npm test
 ```
 
 It creates its disposable `DSH_HOME` and Web profile under `.scratch/e2e-runs`,

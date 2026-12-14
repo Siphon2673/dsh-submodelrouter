@@ -120,6 +120,11 @@ test(
       await page.getByLabel('Normal Model').last().selectOption('child-model')
       await page.getByLabel('High Provider').last().selectOption('scripted')
       await page.getByLabel('High Model').last().selectOption('high-model')
+      const highEfforts = await page.getByLabel('High Reasoning effort').last().locator('option').allTextContents()
+      assert.ok(
+        highEfforts.includes('High'),
+        `the real models catalog did not offer the high effort: ${highEfforts.join(', ')}`,
+      )
       await page.getByLabel('High Reasoning effort').last().selectOption('high')
       await domClick(page.getByLabel('Allow parent route inheritance'))
       await page.getByRole('button', { name: 'Save', exact: true }).last().click()

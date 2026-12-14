@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import { SubagentError } from '@deepseek-ai/dsh-subagent'
 import { createHarness, contentText, PROVIDER, settle } from '../helpers/harness.js'
 import { install } from '../../lib/host.js'
 
@@ -67,8 +68,9 @@ function unknownIdentityNative(calls, selectedFailures) {
       calls.push(args)
       if (args.provider !== undefined && remainingFailures > 0) {
         remainingFailures -= 1
-        throw new Error(
-          `child LLM route "${args.provider}/${args.model}" is not allowed for this Session; a future native suffix`,
+        throw new SubagentError(
+          `child LLM route "${args.provider}/${args.model}" is not allowed by the current subagent model selection setting`,
+          'MODEL_ROUTE_NOT_ALLOWED',
         )
       }
       return { kind: 'activation', childRef: 'opaque-child' }

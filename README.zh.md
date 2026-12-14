@@ -24,28 +24,29 @@ reasoning effort；由你配置每一档使用哪条路由。
 - 遮罩后的描述保留原生委派前言中不涉及被移除路由字段的句子，再追加当前模式对应的
   必填 effort 说明；描述不解释 Parent fallback。
 - `list_subagent_models` 被替换为只含档位信息的发现工具：档位含义、是否已配置、
-  必选规则和修复指引。它跟随当前模式，不返回裸路由，也不保证旧 Session 已授权某条
-  路由。
+  必选规则和修复指引。它跟随当前模式，不返回裸路由，也不声称某条路由已获授权。
 - 遮罩生效期间恢复原生通用委派/深度提示；不增加额外的选档提醒；`subagent_fork` 和
   workflow 子代理保持原生行为。
 
 ## Parent fallback
 
-配置的档位只有在原生委派接受时才会使用。以下情况会执行一次父路由委派并显示警告：
+配置的档位只有在原生委派接受时才会使用。以下情况会执行一次回退委派（父路由，或
+配置了原生 Default route 时的该路由）并显示警告：
 
 - 该档位未配置；
-- 原生 Session 授权拒绝所选路由：插件按稳定的路由前缀匹配，因此有 recorded policy、
-  旧 Session 无 policy，以及未来 DSH 改动后缀或分隔符时仍会走 Parent fallback；
+- 原生类型化的模型选择拒绝（`SubagentError` 代码 `MODEL_ROUTE_NOT_ALLOWED`）：
+  DSH `0.3.0-rc.1` 每次调用读取实时 Host 设置；插件按类型识别，不匹配消息文本；
 - 评审过的 adapter 返回不支持 reasoning effort、未注册 provider 或未知模型
   （包括 typed `NO_ADAPTER`）。
 
 Parent fallback 在两种模式下都会发生。关闭继承只是移除 `inherit` 选择，不会把未配置
 或未授权的档位变成硬失败。
 
-父路由调用只执行一次，且位于所选调用的 catch/重试路径之外。取消、深度/容量限制、
+回退调用只执行一次，且位于所选调用的 catch/重试路径之外。取消、深度/容量限制、
 provider generation 变化、启动/admission/catalog 失败、输出失败、参数错误和未知错误
 都会原样抛出，不触发回退。回退自身失败会原样传播，插件不会创建第二个子代理。显式
-结果包含 `(effort: normal|high|inherit)`；回退结果包含警告和父路由说明。规范结果值是
+结果包含 `(effort: normal|high|inherit)`；回退结果包含警告和父路由或原生
+Default route 说明。规范结果值是
 原生 `{ kind: 'activation', name }`。身份字段可识别时警告使用原生名字，不可识别时写作
 `the subagent`；原生 `started subagent <name>` 行始终标明是哪个子代理。
 
@@ -119,8 +120,9 @@ profile 中，重装同一 row id 可恢复；插件不会删除配置或 Sessio
 - 若依赖显式 `inherit` 或 Parent fallback 的父路由保证，`subagent` 行不能配置固定
   child `agentOptions` 或 provider 路由默认值。在 DSH `0.3.0-rc.1` 上，配置了原生
   `defaultModel` 时，不带路由字段的调用也会改用该默认路由，因此 `inherit` 与
-  Parent fallback 会从该路由启动。标准 preset 两者都没有；自定义 profile 覆盖不在
-  v1 保证内，回退文案只描述标准 preset。
+  Parent fallback 会从该路由启动。该限制记录为
+  [ADR-0002](docs/adr/0002-required-effort-explicit-inherit.md) 的修订。标准 preset
+  两者都没有；自定义 profile 覆盖不在 v1 保证内，回退文案只描述标准 preset。
 - reasoning effort 是原生模型能力，不是档位。编辑器只列出所选模型声明的 efforts，
   “模型默认”对应不存储该字段；切换路由会重置 effort。
 
@@ -129,8 +131,6 @@ profile 中，重装同一 row id 可恢复；插件不会删除配置或 Sessio
 | DSH 版本 | 验证状态 |
 | --- | --- |
 | `0.3.0-rc.1` | 已测试 |
-| `0.2.2-rc.5` | 此前已验证的版本，不在当前测试矩阵 |
-| `0.2.2-rc.1` | 结构兼容，未纳入测试矩阵 |
 
 manifest 不声明 `engines.dsh`，也不固定 DSH peer 版本，因此未验证的 DSH 版本不会仅因
 “未验证”被拒绝。包会把它实际导入的 Host 运行时模块声明为 `*` peer，并在
@@ -138,15 +138,16 @@ manifest 不声明 `engines.dsh`，也不固定 DSH peer 版本，因此未验�
 所有版本都经过测试：在其他 DSH 版本上，可用服务与 API 形状可能不同，应根据实际失败诊断。
 正常安装路径不需要 version exemption。除非完整矩阵已在某个版本通过，否则不要向表中新增行。
 
-表中的行记录插件各版本线实际验证过的目标。DSH `0.2.2-rc.5` 由上一代 `0.2.x`
-插件线验证；`0.3.x` 线的浏览器端使用 DSH 0.3 的 `models` Remote 命名空间，因此继续使用
-DSH `0.2.2-rc.5` 时应搭配插件 `0.2.x`。
+上一代 `0.2.x` 插件线在 DSH `0.2.2-rc.5` 上验证通过；DSH `0.2.2-rc.1` 在该版本线中
+结构兼容。本条 `0.3.x` 线面向 DSH `0.3`：浏览器端使用 DSH 0.3 的 `models` Remote
+命名空间（DSH `0.2.2` 不提供），Host 端识别类型化的 `MODEL_ROUTE_NOT_ALLOWED` 拒绝。
+继续使用 DSH `0.2.2` 时请搭配插件 `0.2.x`。
 
 ### DSH 0.3 升级说明
 
 - DSH `0.3.0-rc.1` 不再按 Session 记录模型选择授权；原生设置在每次委派时读取。
-  日志里仍带旧 policy 事件的 Session 不受影响，但本插件的 Parent fallback 原因文案
-  已改为描述当前设置。
+  日志里仍带旧 policy 事件的 Session 会遵循当前设置，因此旧日志记录、但当前设置
+  未授权的路由会走 Parent fallback。
 - 插件要求原生 `subagent` 行暴露 `provider`、`model`、`reasoning_effort`（Web 与
   Desktop 标准 preset 已启用 model selection）。关闭 model selection 的 preset 会
   保持原生委派，并被报告为未审查的结构。
@@ -164,12 +165,14 @@ npm run typecheck
 npm test
 ```
 
-自动化矩阵以 DSH `0.3.0-rc.1` 为准；`0.2.2-rc.1` 只保留为旧结果形状的单元
-fixture。浏览器端到端套件需要 Playwright 的 Chromium，因此默认按需运行：
+完整矩阵以 DSH `0.3.0-rc.1` 为准；`0.2.2-rc.1` 只保留为旧结果形状的单元
+fixture。端到端 helper 在创建一次性 profile 前会校验 `dsh` 二进制报告与
+`package.json` 固定的版本一致。浏览器端到端套件需要 Playwright 的 Chromium，因此
+默认按需运行：
 
 ```sh
 npx playwright install --with-deps chromium
-DSH_E2E=1 npm run test:e2e
+DSH_E2E=1 npm test
 ```
 
 它会在 `.scratch/e2e-runs` 下创建一次性 `DSH_HOME` 和 Web profile，只把脱敏证据

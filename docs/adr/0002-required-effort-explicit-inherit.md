@@ -19,3 +19,9 @@ Consequences:
 - Two schema/copy modes double the string and acceptance matrix; the setting must be volatile to be writable through configForms.
 - A save applies immediately and can invalidate an already-emitted, unstarted `subagent` call in the current step; the next step sees the new schema.
 - The Change Spec's stories 20–22 and 25, decisions 8/9/18, README, glossary, and model-facing canaries must be revised.
+
+## Amendment: DSH 0.3 `defaultModel`
+
+Status: accepted 2026-12-14.
+
+DSH `0.3.0-rc.1` adds a Host `defaultModel` route that replaces parent inheritance for a delegation carrying no route fields. When a profile sets it, explicit `inherit` and Parent fallback start on that default route, not on the parent route, so the parent-route guarantee in the decision above holds only where `defaultModel` is unset (the standard preset sets none). The plugin cannot force the parent route without sending an explicit route, which the native allowlist would then validate and which would change both documented selections; it records the limitation instead of overriding it. See the DSH 0.3 upgrade notes in `README.md`.

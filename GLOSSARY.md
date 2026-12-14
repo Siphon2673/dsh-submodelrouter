@@ -9,7 +9,7 @@ A user-configured capability level for a spawned subagent (`normal` or `high`), 
 _Avoid_: Agent type, task type, difficulty level, inherit
 
 **Explicit inherit**:
-The required `effort` selection that deliberately starts the child on the parent route. It is not an effort tier, produces no fallback warning, and is available only while parent route inheritance is allowed.
+The required `effort` selection that deliberately starts the child on the parent route, unless a native Default route replaces it. It is not an effort tier, produces no fallback warning, and is available only while parent route inheritance is allowed.
 _Avoid_: Omission, default effort, fallback
 
 **Parent route inheritance**:
@@ -17,12 +17,16 @@ The plugin setting that decides whether `effort` accepts `inherit`. When it is o
 _Avoid_: Model inheritance, same-model mode, omission
 
 **Parent route**:
-The provider and model in effect for the delegating agent, used as the child's baseline for Explicit inherit and Parent fallback.
+The provider and model in effect for the delegating agent, used as the child's baseline for Explicit inherit and Parent fallback unless a native Default route replaces it.
 _Avoid_: Main model, default model
 
 **Parent fallback**:
-Reporting that a selected effort tier cannot be used and continuing the delegation on the parent route instead of aborting the call. It always warns, unlike Explicit inherit.
+Reporting that a selected effort tier cannot be used and continuing the delegation on the parent route, or on the native Default route when one is configured, instead of aborting the call. It always warns, unlike Explicit inherit.
 _Avoid_: Silent fallback, error fallback, omission
+
+**Default route**:
+The optional native `defaultModel` the Host uses for a delegation that names no route, in place of parent inheritance. When configured, it is the route Explicit inherit and Parent fallback actually use.
+_Avoid_: Parent route, fallback route
 
 **Child identity**:
 The identifier a native delegation reports for a started child: `name` on DSH `0.2.2-rc.2` and later, `subagentId` on `0.2.2-rc.1`. The native receipt renders it, and Parent-fallback warnings use it when the adapter recognizes the field.

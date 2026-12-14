@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { LlmError } from '@deepseek-ai/dsh-llm'
+import { SubagentError } from '@deepseek-ai/dsh-subagent'
 import {
   childIdentityDiagnostic,
   childIdentityField,
@@ -22,8 +23,7 @@ import {
   pluginDescription,
   promptSectionText,
 } from '../../lib/definitions.js'
-import { allowlistMessage } from '../../lib/fallback.js'
-import { KNOWN_ALLOWLIST_SUFFIXES, ROUTE_FIELDS } from '../helpers/contract.js'
+import { ROUTE_FIELDS } from '../helpers/contract.js'
 
 /** Copy captured from DSH `0.2.2-rc.1`. */
 const RC1_DESCRIPTION =
@@ -454,7 +454,9 @@ test('a recognized selected-call failure makes exactly one parent call', async (
   const { definition, calls } = nativeDefinition({ identity: 'name', childIdentity: 'fallback-child' })
   definition.execute = async (args) => {
     calls.push(args)
-    if (args.provider !== undefined) throw new Error(allowlistMessage({ provider: 'p', model: 'm' }))
+    if (args.provider !== undefined) {
+      throw new SubagentError('child LLM route "p/m" is not allowed', 'MODEL_ROUTE_NOT_ALLOWED')
+    }
     return { kind: 'activation', name: 'fallback-child' }
   }
   const mask = createMaskDefinition(definition, () => ({ normal: { provider: 'p', model: 'm' } }), true)
@@ -463,22 +465,32 @@ test('a recognized selected-call failure makes exactly one parent call', async (
   assert.equal(calls.length, 2)
   assert.deepEqual(calls[1], { description: 'd', prompt: 'p' })
   const content = mask.finalizeContent(exec, { isError: false, content: [{ type: 'text', text: 'started subagent fallback-child' }] })
-  assert.match(rendered(content), /not authorized for this Session/)
+  assert.match(rendered(content), /not authorized by the current subagent model selection setting/)
   assert.match(rendered(content), /subagent fallback-child started on the parent route instead\.$/)
 })
 
-test('every known and future native allowlist suffix is eligible', async () => {
-  for (const suffix of ['', ...KNOWN_ALLOWLIST_SUFFIXES, '; a future suffix', ' (a future delimiter)']) {
-    const { definition, calls } = nativeDefinition({ identity: 'name', childIdentity: 'fallback-child' })
-    definition.execute = async (args) => {
-      calls.push(args)
-      if (args.provider !== undefined) throw new Error(allowlistMessage({ provider: 'p', model: 'm' }) + suffix)
-      return { kind: 'activation', name: 'fallback-child' }
+test('a fallback warning names the native default route when one is configured', async () => {
+  const { definition, calls } = nativeDefinition({ identity: 'name', childIdentity: 'fallback-child' })
+  definition.execute = async (args) => {
+    calls.push(args)
+    if (args.provider !== undefined) {
+      throw new SubagentError('child LLM route "p/m" is not allowed', 'MODEL_ROUTE_NOT_ALLOWED')
     }
-    const mask = createMaskDefinition(definition, () => ({ high: { provider: 'p', model: 'm' } }), true)
-    await mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, execution())
-    assert.equal(calls.length, 2, `suffix ${JSON.stringify(suffix)}`)
+    return { kind: 'activation', name: 'fallback-child' }
   }
+  const mask = createMaskDefinition(
+    definition,
+    () => ({ high: { provider: 'p', model: 'm' } }),
+    true,
+    () => ({ provider: 'p', model: 'default-model' }),
+  )
+  const exec = execution()
+  await mask.execute({ description: 'd', prompt: 'p', effort: 'high' }, exec)
+  const content = mask.finalizeContent(exec, {
+    isError: false,
+    content: [{ type: 'text', text: 'started subagent fallback-child' }],
+  })
+  assert.match(rendered(content), /started on the native default route instead\.$/)
 })
 
 test('unrecognized failures are rethrown without fallback', async () => {

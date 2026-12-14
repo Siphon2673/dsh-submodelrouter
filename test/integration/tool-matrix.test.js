@@ -229,6 +229,40 @@ test('a disabled Host model-selection setting limits explicit selection to the p
   }
 })
 
+test('a legacy Session policy event no longer authorizes a route', async () => {
+  const h = await createHarness({
+    config: { high: { provider: PROVIDER, model: 'high-model' } },
+    policy: [{ provider: PROVIDER, model: 'child-model' }],
+  })
+  try {
+    h.agent.session.append('subagent/model-selection-policy', {
+      allowedModels: [{ provider: PROVIDER, model: 'high-model' }],
+    })
+    const result = await h.delegate({ description: 'legacy', prompt: 'do it', effort: 'high' })
+    assert.equal(result.isError, false)
+    assert.match(contentText(result), /not authorized by the current subagent model selection setting/)
+    assert.equal((await h.child(result.value.name)).model, 'parent-model')
+  } finally {
+    await h.dispose()
+  }
+})
+
+test('a configured native default route receives Parent fallback with accurate wording', async () => {
+  const h = await createHarness({
+    config: { high: { provider: PROVIDER, model: 'high-model' } },
+    policy: [{ provider: PROVIDER, model: 'child-model' }],
+    defaultModel: { provider: PROVIDER, model: 'child-model' },
+  })
+  try {
+    const result = await h.delegate({ description: 'default', prompt: 'do it', effort: 'high' })
+    assert.equal(result.isError, false)
+    assert.match(contentText(result), /started on the native default route instead\.$/)
+    assert.equal((await h.child(result.value.name)).model, 'child-model')
+  } finally {
+    await h.dispose()
+  }
+})
+
 test('an unsupported reasoning effort warns and creates one parent-route child', async () => {
   const h = await createHarness({
     config: { high: { provider: PROVIDER, model: 'child-model', reasoningEffort: 'ultra' } },

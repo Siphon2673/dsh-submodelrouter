@@ -67,11 +67,12 @@ test('locale resources carry display metadata in English and Simplified Chinese'
   }
 })
 
-test('README declares the tested and structurally compatible DSH versions', () => {
+test('README declares only the matrix-tested DSH version and records older lines as prose', () => {
   const versions = [...readme.matchAll(/\|\s*`([^`]+)`\s*\|\s*Tested\s*\|/g)].map((match) => match[1])
   assert.deepEqual(versions, ['0.3.0-rc.1'])
-  assert.match(readme, /\|\s*`0\.2\.2-rc\.5`\s*\|\s*Previous verified release/)
-  assert.match(readme, /\|\s*`0\.2\.2-rc\.1`\s*\|\s*Structurally compatible, not in the test matrix\s*\|/)
+  assert.equal([...readme.matchAll(/^\|\s*`0\./gm)].length, 1, 'the table must not list an off-matrix version')
+  assert.match(readme, /`0\.2\.x` plugin line was verified on DSH `0\.2\.2-rc\.5`/)
+  assert.match(readme, /DSH\s+`0\.2\.2-rc\.1` was structurally compatible in that line/)
   assert.doesNotMatch(readme, /### Known incompatible/)
   assert.doesNotMatch(readme, /`0\.2\.2-rc\.2`\s*–\s*`0\.2\.2-rc\.5`/)
   assert.match(readme, /declares no `engines.dsh` and no pinned DSH peer version/i)
@@ -86,8 +87,9 @@ test('README declares the tested and structurally compatible DSH versions', () =
   assert.match(readme, /explicit `inherit`/)
   assert.match(readme, /drops `provider`, `model`, and `reasoning_effort`/)
   assert.match(readmeZh, /\|\s*`0\.3\.0-rc\.1`\s*\|\s*已测试\s*\|/)
-  assert.match(readmeZh, /\|\s*`0\.2\.2-rc\.5`\s*\|\s*此前已验证的版本/)
-  assert.match(readmeZh, /\|\s*`0\.2\.2-rc\.1`\s*\|\s*结构兼容，未纳入测试矩阵\s*\|/)
+  assert.equal([...readmeZh.matchAll(/^\|\s*`0\./gm)].length, 1, 'the table must not list an off-matrix version')
+  assert.match(readmeZh, /`0\.2\.x` 插件线在 DSH `0\.2\.2-rc\.5` 上验证通过/)
+  assert.match(readmeZh, /DSH `0\.2\.2-rc\.1` 在该版本线中/)
   assert.doesNotMatch(readmeZh, /### 已知不兼容/)
   assert.doesNotMatch(readmeZh, /`0\.2\.2-rc\.2`\s*–\s*`0\.2\.2-rc\.5`/)
 })

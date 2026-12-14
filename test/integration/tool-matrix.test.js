@@ -247,7 +247,7 @@ test('a legacy Session policy event no longer authorizes a route', async () => {
   }
 })
 
-test('a configured native default route receives Parent fallback with accurate wording', async () => {
+test('a configured native Default route receives Parent fallback with accurate wording', async () => {
   const h = await createHarness({
     config: { high: { provider: PROVIDER, model: 'high-model' } },
     policy: [{ provider: PROVIDER, model: 'child-model' }],
@@ -256,7 +256,7 @@ test('a configured native default route receives Parent fallback with accurate w
   try {
     const result = await h.delegate({ description: 'default', prompt: 'do it', effort: 'high' })
     assert.equal(result.isError, false)
-    assert.match(contentText(result), /started on the native default route instead\.$/)
+    assert.match(contentText(result), /started on the native Default route instead\.$/)
     assert.equal((await h.child(result.value.name)).model, 'child-model')
   } finally {
     await h.dispose()

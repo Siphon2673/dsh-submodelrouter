@@ -18,8 +18,8 @@ reasoning effort；由你配置每一档使用哪条路由。
   描述中都不出现 `inherit`。
 - `normal` 用于常规、可检查或容易重做的工作；`high` 用于结果会被直接信任或错误代价
   高昂的工作。它表达“花多少能力”，不是任务类型或难度分数。
-- `inherit` 是显式选择，不是第三个档位。它让子代理从父路由启动（Host 配置了默认
-  子路由时除外），不产生警告，不检查 Native allowlist，且仅在允许父路由继承时可用；
+- `inherit` 是显式选择，不是第三个档位。它让子代理从父路由启动（原生 Default route
+  替代时除外），不产生警告，不检查 Native allowlist，且仅在允许父路由继承时可用；
   只有子代理必须与主 agent 同能力时才应选择它。
 - 遮罩后的描述保留原生委派前言中不涉及被移除路由字段的句子，再追加当前模式对应的
   必填 effort 说明；描述不解释 Parent fallback。
@@ -122,8 +122,8 @@ profile 中，重装同一 row id 可恢复；插件不会删除配置或 Sessio
   `defaultModel` 时，不带路由字段的调用也会改用该默认路由，因此 `inherit` 与
   Parent fallback 会从该路由启动。该限制记录为
   [ADR-0002](docs/adr/0002-required-effort-explicit-inherit.md) 的修订。标准 preset
-  两者都没有；自定义 profile 覆盖不在 v1 保证内。Host 提供默认路由时，回退警告会
-  指出该路由；但插件看不到优先于它的 provider 或工具路由默认值。
+  两者都没有；自定义 profile 覆盖不在 v1 保证内。原生 Default route 存在时，回退
+  警告会指出该路由；但插件看不到优先于它的 provider 或工具路由默认值。
 - reasoning effort 是原生模型能力，不是档位。编辑器只列出所选模型声明的 efforts，
   “模型默认”对应不存储该字段；切换路由会重置 effort。
 

@@ -59,7 +59,7 @@ test('renders the tier suffix and a named fallback warning', () => {
   )
 })
 
-test('names the native default route when it replaces parent inheritance', () => {
+test('names the native Default route when it replaces parent inheritance', () => {
   const warning = parentFallbackWarning(
     'high',
     REASON_NOT_AUTHORIZED,
@@ -68,7 +68,7 @@ test('names the native default route when it replaces parent inheritance', () =>
   )
   assert.equal(
     warning,
-    'Warning: effort tier "high" could not be used because its route is not authorized by the current subagent model selection setting; subagent reviewer started on the native default route instead.',
+    'Warning: effort tier "high" could not be used because its route is not authorized by the current subagent model selection setting; subagent reviewer started on the native Default route instead.',
   )
 })
 

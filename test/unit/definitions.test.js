@@ -25,7 +25,7 @@ import {
 } from '../../lib/definitions.js'
 import { ROUTE_FIELDS } from '../helpers/contract.js'
 
-/** The mask's default-route reader when the Host has no native default route. */
+/** The mask's default-route reader when the Host has no native Default route. */
 const noDefaultRoute = () => false
 
 /** Copy captured from DSH `0.2.2-rc.1`. */
@@ -38,7 +38,7 @@ const RC5_DESCRIPTION =
 
 /** Exact ON-mode description suffix. */
 const ON_SUFFIX =
-  "`effort` is required and selects how much capability to spend on this delegation: `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive; `inherit` starts the child from the parent route unless the Host configures a default child route, only when the child must work at your capability."
+  "`effort` is required and selects how much capability to spend on this delegation: `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive; `inherit` starts the child from the parent route unless a native Default route replaces it, only when the child must work at your capability."
 
 /** Exact OFF-mode description suffix. */
 const OFF_SUFFIX =
@@ -135,7 +135,7 @@ test('mask parameters drop raw routes and add required effort in both modes', ()
 /** The exact `effort` parameter descriptions for one mode. */
 function effortParameterDescription(allowInheritance) {
   return allowInheritance
-    ? "Required. `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive; `inherit` starts the child from the parent route unless the Host configures a default child route, only when it must work at your capability."
+    ? "Required. `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive; `inherit` starts the child from the parent route unless a native Default route replaces it, only when it must work at your capability."
     : "Required. `normal` for routine, checkable, or cheap-to-redo work; `high` for work whose result is directly trusted or whose errors are expensive."
 }
 
@@ -473,7 +473,7 @@ test('a recognized selected-call failure makes exactly one parent call', async (
   assert.match(rendered(content), /subagent fallback-child started on the parent route instead\.$/)
 })
 
-test('a fallback warning names the native default route when one is configured', async () => {
+test('a fallback warning names the native Default route when one is configured', async () => {
   const { definition, calls } = nativeDefinition({ identity: 'name', childIdentity: 'fallback-child' })
   definition.execute = async (args) => {
     calls.push(args)
@@ -494,7 +494,7 @@ test('a fallback warning names the native default route when one is configured',
     isError: false,
     content: [{ type: 'text', text: 'started subagent fallback-child' }],
   })
-  assert.match(rendered(content), /started on the native default route instead\.$/)
+  assert.match(rendered(content), /started on the native Default route instead\.$/)
 })
 
 test('unrecognized failures are rethrown without fallback', async () => {
@@ -568,8 +568,8 @@ test('discovery ON reports the inherit entry and tier status without routes', ()
       'Effort tiers for `subagent`:',
       '- normal: routine, checkable, or cheap-to-redo work. Status: configured.',
       '- high: work whose result is directly trusted or whose errors are expensive. Status: not configured.',
-      '- inherit: starts the child from the parent route unless the Host configures a default child route, only when it must work at your capability. Not an effort tier; not subject to the native allowlist.',
-      '`effort` is required; a call without it is rejected before a child starts. Selecting a configured tier uses its route; an unconfigured or unauthorized tier warns and starts the child on the fallback route (the parent route, or the Host default route when configured) instead.',
+      '- inherit: starts the child from the parent route unless a native Default route replaces it, only when it must work at your capability. Not an effort tier; not subject to the native allowlist.',
+      '`effort` is required; a call without it is rejected before a child starts. Selecting a configured tier uses its route; an unconfigured or unauthorized tier warns and starts the child instead: on the parent route, or on the native Default route when one is configured.',
       "Tier selection never adds Subagent authorization. Configure both tiers on this plugin's Configure page under Plugins; the native authorization setting is read at each delegation, so a change applies to the next call in every Session.",
     ].join('\n'),
   )
@@ -585,7 +585,7 @@ test('discovery OFF drops the inherit entry and states that inheritance is disab
       'Effort tiers for `subagent`:',
       '- normal: routine, checkable, or cheap-to-redo work. Status: not configured.',
       '- high: work whose result is directly trusted or whose errors are expensive. Status: not configured.',
-      '`effort` is required; a call without it is rejected before a child starts. Parent route inheritance is disabled by this plugin\'s setting, so only `normal` and `high` are accepted. Selecting a configured tier uses its route; an unconfigured or unauthorized tier warns and starts the child on the fallback route (the parent route, or the Host default route when configured) instead.',
+      '`effort` is required; a call without it is rejected before a child starts. Parent route inheritance is disabled by this plugin\'s setting, so only `normal` and `high` are accepted. Selecting a configured tier uses its route; an unconfigured or unauthorized tier warns and starts the child instead: on the parent route, or on the native Default route when one is configured.',
       "Tier selection never adds Subagent authorization. Configure both tiers on this plugin's Configure page under Plugins; the native authorization setting is read at each delegation, so a change applies to the next call in every Session.",
     ].join('\n'),
   )

@@ -87,7 +87,7 @@ test('README declares only the matrix-tested DSH version and records older lines
   assert.match(readme, /allowInheritance/)
   assert.match(readme, /explicit `inherit`/)
   assert.match(readme, /drops `provider`, `model`, and `reasoning_effort`/)
-  assert.match(readmeZh, /\|\s*`0\.3\.0-rc\.1`\s*\|\s*已测试\s*\|/)
+  assert.ok(readmeZh.includes(`| \`${DSH_VERSION}\` | 已测试 |`), 'the Chinese table must name the package pin')
   assert.equal([...readmeZh.matchAll(/^\|\s*`0\./gm)].length, 1, 'the table must not list an off-matrix version')
   assert.match(readmeZh, /`0\.2\.x` 插件线在 DSH `0\.2\.2-rc\.5` 上验证通过/)
   assert.match(readmeZh, /DSH `0\.2\.2-rc\.1` 在该版本线中/)

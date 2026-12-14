@@ -20,6 +20,7 @@ import {
   installBundle,
   startWeb,
   stopProcess,
+  writeEvidence,
 } from '../helpers/e2e.js'
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
@@ -32,9 +33,15 @@ test(
   { skip: enabled ? false : 'set DSH_E2E=1 to run the disposable Web lifecycle suite', timeout: 240_000 },
   async () => {
     const run = createDisposableRun({ repoRoot, label: 'fallback' })
+    const evidence = {
+      runId: run.runId,
+      startedAt: new Date().toISOString(),
+      steps: [],
+      cleanup: 'pending',
+    }
     let server
     try {
-      initializeProfile(run)
+      evidence.dshVersion = initializeProfile(run)
       installBundle(run, repoRoot)
       installBundle(run, providerBundle)
       installBundle(run, seederBundle)
@@ -67,9 +74,20 @@ test(
       assert.notEqual(created.result?.isError, true, created.result?.text)
       assert.match(created.result?.text ?? '', /started on the parent route instead/)
       assert.equal(created.childRequestHeader?.config?.model, 'parent-model')
+      evidence.steps.push({
+        step: 'linked-profile-parent-fallback',
+        result: created.result.text,
+        childRoute: created.childRequestHeader.config,
+      })
     } finally {
       await stopProcess(server?.process)
-      run.cleanup()
+      evidence.cleanup = 'complete'
+      evidence.finishedAt = new Date().toISOString()
+      try {
+        writeEvidence(evidence, repoRoot)
+      } finally {
+        run.cleanup()
+      }
     }
   },
 )

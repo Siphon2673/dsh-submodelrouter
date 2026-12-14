@@ -106,7 +106,7 @@ export class ScriptedAdapter extends LlmAdapter {
  * @param {object} [options] - harness options.
  * @param {Record<string, unknown> | false} [options.config] - plugin config; false mounts no plugin.
  * @param {readonly {provider: string, model: string}[] | undefined} [options.policy] - parent Session allowlist.
- * @param {{provider: string, model: string}} [options.defaultModel] - native default child route.
+ * @param {{provider: string, model: string}} [options.defaultModel] - native Default route.
  * @param {number} [options.agents] - parent Agent count.
  * @param {readonly string[]} [options.models] - adapter models.
  * @param {readonly string[]} [options.efforts] - adapter efforts.

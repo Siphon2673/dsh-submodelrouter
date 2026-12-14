@@ -25,7 +25,7 @@ Reporting that a selected effort tier cannot be used and continuing the delegati
 _Avoid_: Silent fallback, error fallback, omission
 
 **Default route**:
-The optional native `defaultModel` the Host uses for a delegation that names no route, in place of parent inheritance. When configured, it is the route Explicit inherit and Parent fallback actually use.
+The optional native `defaultModel` the Host uses for a delegation that names no route, in place of parent inheritance. When configured and no provider or tool route default takes precedence, it is the route Explicit inherit and Parent fallback use.
 _Avoid_: Parent route, fallback route
 
 **Child identity**:

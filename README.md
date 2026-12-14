@@ -191,6 +191,11 @@ from the actual failure. No version exemption is part of the normal install
 path. Do not add a row to the table above unless the full matrix has passed on
 that version.
 
+Rows record what this plugin line was verified against. DSH `0.2.2-rc.5` was
+verified by the previous `0.2.x` plugin line; the `0.3.x` line's browser half
+calls the DSH 0.3 `models` Remote namespace, so keep plugin `0.2.x` when staying
+on DSH `0.2.2-rc.5`.
+
 ### Upgrade notes for DSH 0.3
 
 - DSH `0.3.0-rc.1` records no per-Session model-selection authorization; the
